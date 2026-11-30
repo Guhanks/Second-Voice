@@ -123,15 +123,17 @@ export async function runSession(io, { settings, demoCase }) {
       io.setAlert({ status: 'sending' });
       const res = await sendAlert({ settings, verdict, transcript });
       if (signal.aborted) return;
+      const sent = t(lang, 'sent', { name });
+      const notSent = t(lang, 'notSent', { name });
       if (res.ok) {
-        io.setAlert({ status: 'sent' });
-        await say(t(lang, 'sent', { name }));
+        io.setAlert({ status: 'sent', message: sent });
+        await say(sent);
       } else if (demoCase && res.error === 'not_configured') {
-        io.setAlert({ status: 'demo', text: res.text });
-        await say(t(lang, 'sent', { name }));
+        io.setAlert({ status: 'demo', text: res.text, message: sent });
+        await say(sent);
       } else {
-        io.setAlert({ status: 'failed', ...res });
-        await say(t(lang, 'notSent', { name }));
+        io.setAlert({ status: 'failed', ...res, message: notSent });
+        await say(notSent);
       }
     }
   }

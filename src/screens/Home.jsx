@@ -1,10 +1,10 @@
 import { useRef } from 'react';
 import { t } from '../lib/i18n.js';
-import { MicIcon } from './icons.jsx';
+import { MicIcon, ShieldIcon } from './icons.jsx';
 
 const LONG_PRESS_MS = 1500;
 
-// Home: one big button and nothing else. A hidden long-press loads demo mode.
+// Home: one big button. A hidden long-press loads demo mode.
 export default function Home({ lang, onTap, onLongPress }) {
   const timer = useRef(null);
   const longFired = useRef(false);
@@ -24,20 +24,29 @@ export default function Home({ lang, onTap, onLongPress }) {
 
   return (
     <main className="screen home">
-      <button
-        type="button"
-        className="big-btn"
-        onPointerDown={down}
-        onPointerUp={cancel}
-        onPointerLeave={cancel}
-        onPointerCancel={cancel}
-        onClick={click}
-        onContextMenu={(e) => e.preventDefault()}
-        aria-label={t(lang, 'tap')}
-      >
-        <MicIcon />
-        <span>{t(lang, 'tap')}</span>
-      </button>
+      <div className="brand" aria-hidden="true">
+        <ShieldIcon className="brand-icon" />
+        Second Voice
+      </div>
+
+      <div className="big-btn-wrap">
+        <span className="halo halo-1" aria-hidden="true" />
+        <span className="halo halo-2" aria-hidden="true" />
+        <button
+          type="button"
+          className="big-btn"
+          onPointerDown={down}
+          onPointerUp={cancel}
+          onPointerLeave={cancel}
+          onPointerCancel={cancel}
+          onClick={click}
+          onContextMenu={(e) => e.preventDefault()}
+          aria-label={t(lang, 'tap')}
+        >
+          <MicIcon />
+          <span className="big-btn-label">{t(lang, 'tap')}</span>
+        </button>
+      </div>
     </main>
   );
 }
