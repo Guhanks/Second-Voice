@@ -3,10 +3,15 @@ import Home from './screens/Home.jsx';
 import Listening from './screens/Listening.jsx';
 import Result from './screens/Result.jsx';
 import Setup from './screens/Setup.jsx';
+import History from './screens/History.jsx';
+import Guide from './screens/Guide.jsx';
+import Wizard from './screens/Wizard.jsx';
+import TabBar from './screens/TabBar.jsx';
+import { fetchNewReplies, markHeard, playReply } from './lib/replies.js';
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { runSession } from './lib/session.js';
 import { clearSpeechCache, prefetchSpeech, speak, stopSpeaking } from './lib/tts.js';
-import { LANGS } from './lib/languages.js';
+import { LANGS, detectLanguage } from './lib/languages.js';
 import { t } from './lib/i18n.js';
 import { loadDemoCase } from './lib/demo.js';
 
@@ -20,9 +25,22 @@ const EMPTY_UI = {
   speaking: false,
   playingVoice: false,
   finished: false,
+  waitingReply: false,
+  familyReply: null,
 };
 
-const getRoute = () => (window.location.hash === '#setup' ? 'setup' : 'app');
+const WIZARD_KEY = 'second-voice.setupDone';
+const wizardDone = () => {
+  try {
+    return localStorage.getItem(WIZARD_KEY) === '1';
+  } catch {
+    return true; // storage blocked: never trap anyone in the wizard
+  }
+};
+const ROUTES = { '#setup': 'setup', '#history': 'history', '#guide': 'guide', '#welcome': 'wizard' };
+
+// First launch opens the setup wizard (skipped in demo links, so judges land on the button).
+const getRoute = () => ROUTES[window.location.hash] || (!wizardDone() && !DEMO_PARAM ? 'wizard' : 'app');
 
 export default function App() {
   const [route, setRoute] = useState(getRoute);
@@ -34,6 +52,8 @@ export default function App() {
   const [alert, setAlert] = useState(null);
   const [asking, setAsking] = useState(false);
 
+  const [reply, setReply] = useState(null); // unplayed family reply, shown on Home
+  const [playingReply, setPlayingReply] = useState(false);
   const sessionRef = useRef(null);
   const answerRef = useRef(null);
   const greetedAt = useRef(0);
@@ -60,6 +80,35 @@ export default function App() {
       if (ok) greetedAt.current = Date.now();
     });
   }, [route, settings.lang, settings.voiceMode]);
+
+  useEffect(() => {
+    if (route !== 'app' || screen !== 'home') return undefined;
+    const ctl = new AbortController();
+    const check = () => fetchNewReplies(settings, { signal: ctl.signal }).then((list) => setReply(list[0] || null));
+    check();
+    const id = setInterval(check, 20000);
+    return () => {
+      clearInterval(id);
+      ctl.abort();
+    };
+  }, [route, screen, settings]);
+
+  const playFamilyReply = useCallback(async () => {
+    if (!reply || playingReply) return;
+    setPlayingReply(true);
+    try {
+      await speak(t(settings.lang, 'replyFrom', { name: reply.from }), settings.lang, { mode: settings.voiceMode });
+      if (reply.kind === 'voice') await playReply(settings, reply);
+      else {
+        markHeard(reply.id);
+        await speak(reply.text, detectLanguage(reply.text, settings.lang), { mode: settings.voiceMode });
+      }
+    } finally {
+      setPlayingReply(false);
+      const rest = await fetchNewReplies(settings);
+      setReply(rest[0] || null);
+    }
+  }, [reply, playingReply, settings]);
 
   useEffect(() => {
     document.documentElement.lang = LANGS[lang]?.bcp47 || 'en';
@@ -147,25 +196,67 @@ export default function App() {
     resolve?.(answer);
   }, []);
 
-  if (route === 'setup') {
+  const save = (s) => {
+    const ok = saveSettings(s);
+    setSettings(s);
+    setLang(s.lang);
+    return ok;
+  };
+
+  if (route === 'wizard') {
     return (
-      <Setup
+      <Wizard
         settings={settings}
-        onSave={(s) => {
-          saveSettings(s);
-          setSettings(s);
-          setLang(s.lang);
+        onSave={save}
+        onFinish={() => {
+          try {
+            localStorage.setItem(WIZARD_KEY, '1');
+          } catch {
+            /* ignore */
+          }
+          if (window.location.hash) window.location.hash = '';
+          else setRoute('app');
         }}
       />
     );
   }
 
+  if (route !== 'app') {
+    return (
+      <div className="app with-tabs">
+        {route === 'setup' && <Setup settings={settings} onSave={save} onRunWizard={() => (window.location.hash = '#welcome')} />}
+        {route === 'history' && <History />}
+        {route === 'guide' && <Guide settings={settings} />}
+        <TabBar route={route} />
+      </div>
+    );
+  }
+
   return (
-    <div className="app" dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
-      {screen === 'home' && <Home lang={settings.lang} onTap={() => start(false)} onLongPress={() => start(true)} />}
+    <div className={`app ${screen === 'home' ? 'with-tabs' : ''}`} dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
+      {screen === 'home' && (
+        <Home
+          lang={settings.lang}
+          onTap={() => start(false)}
+          onLongPress={() => start(true)}
+          reply={reply}
+          onPlayReply={playFamilyReply}
+          playingReply={playingReply}
+        />
+      )}
+      {screen === 'home' && <TabBar route="app" />}
       {screen === 'listening' && <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} />}
       {screen === 'result' && (
-        <Result lang={lang} ui={ui} verdict={verdict} alert={alert} asking={asking} onAnswer={onAnswer} onHome={goHome} />
+        <Result
+          lang={lang}
+          ui={ui}
+          verdict={verdict}
+          alert={alert}
+          asking={asking}
+          onAnswer={onAnswer}
+          onHome={goHome}
+          settings={settings}
+        />
       )}
     </div>
   );

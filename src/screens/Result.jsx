@@ -1,6 +1,7 @@
 import { t } from '../lib/i18n.js';
 import YesNo from './YesNo.jsx';
 import { AlertIcon, CheckIcon, HeartIcon, SendIcon, ShieldIcon, StopIcon } from './icons.jsx';
+import { HELPLINE } from '../lib/scams.js';
 
 // Where the verdict came from (llm / offline / fallback / demo): only with ?debug=1.
 const DEBUG = new URLSearchParams(window.location.search).has('debug');
@@ -9,8 +10,10 @@ const VERDICT_ICON = { scam: StopIcon, suspicious: AlertIcon, safe: ShieldIcon }
 
 // Result: verdict in one word, the spoken reply in very large text,
 // then the consent question and alert status.
-export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome }) {
+export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome, settings }) {
   if (!verdict) return null;
+  const phone = (settings?.phone || '').replace(/\D/g, '');
+  const contact = settings?.contactName?.trim();
   const Icon = VERDICT_ICON[verdict.risk] || AlertIcon;
   return (
     <main className={`screen result risk-${verdict.risk}`}>
@@ -25,7 +28,7 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </p>
       </section>
 
-      {ui.caption && (
+      {ui.caption && !ui.waitingReply && (
         <section className="card ask-card">
           <p className="caption question">{ui.caption}</p>
           {asking && <YesNo lang={lang} onAnswer={onAnswer} />}
@@ -75,9 +78,39 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </section>
       )}
 
+      {ui.waitingReply && (
+        <section className="card alert-card waiting" aria-live="polite">
+          <HeartIcon className="alert-icon heartbeat" />
+          <span>{ui.caption}</span>
+        </section>
+      )}
+      {ui.familyReply?.kind === 'text' && (
+        <section className="card alert-card status ok">
+          <p className="family-text">
+            <b>{ui.familyReply.from}:</b> “{ui.familyReply.text}”
+          </p>
+        </section>
+      )}
       {ui.playingVoice && (
         <section className="card alert-card status ok" aria-live="polite">
           <HeartIcon className="alert-icon heartbeat" />
+        </section>
+      )}
+
+      {verdict.risk !== 'safe' && !asking && (
+        <section className="actions" aria-label="Get help">
+          {phone && (
+            <a className="action-btn primary" href={`tel:+${phone}`}>
+              📞 {t(lang, 'callName', { name: contact || '' })}
+            </a>
+          )}
+          {HELPLINE.canDial ? (
+            <a className="action-btn" href={`tel:${HELPLINE.number}`}>
+              🛡️ {t(lang, 'helpline')}
+            </a>
+          ) : (
+            <div className="action-btn info">🛡️ {t(lang, 'helpline')}</div>
+          )}
         </section>
       )}
 

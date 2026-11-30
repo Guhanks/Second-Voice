@@ -1,45 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LANGS, LANG_CODES } from '../lib/languages.js';
 import { t } from '../lib/i18n.js';
 import { hasVoiceFor, speak } from '../lib/tts.js';
 import { sttSupported } from '../lib/speech.js';
-import { deleteVoice, loadVoice, playVoice, saveVoice } from '../lib/voiceStore.js';
 import { sendAlert } from '../lib/api.js';
+import { clearHistory } from '../lib/history.js';
+import TrustedVoice from './TrustedVoice.jsx';
 
-const MAX_RECORD_S = 30;
-
-// Setup is for the family, done once, reached at /#setup. The elder never sees it.
-export default function Setup({ settings, onSave }) {
+// Settings tab: everything the setup wizard asks, editable later, plus the
+// server's key status. For the family; the elder only needs the Check tab.
+export default function Setup({ settings, onSave, onRunWizard }) {
   const [form, setForm] = useState(settings);
   const [msg, setMsg] = useState('');
   const [ttsOk, setTtsOk] = useState(null);
   const [hasRecording, setHasRecording] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [secs, setSecs] = useState(0);
-  const recRef = useRef(null);
-  const playRef = useRef(null);
+  const [saved, setSaved] = useState(null); // null | 'ok' | 'failed', shown next to the Save button
+  const [keys, setKeys] = useState(null);
 
-  useEffect(() => {
-    loadVoice().then((b) => setHasRecording(!!b));
-    // Leaving Setup: stop any recording (frees the mic for the next session) and playback.
-    return () => {
-      const r = recRef.current;
-      if (r?.mr.state === 'recording') r.mr.stop();
-      clearInterval(r?.tick);
-      playRef.current?.abort();
-    };
-  }, []);
-
-  const playRecording = () => {
-    playRef.current?.abort(); // never overlap two playbacks
-    playRef.current = new AbortController();
-    playVoice(playRef.current.signal);
-  };
   useEffect(() => {
     hasVoiceFor(form.lang).then(setTtsOk);
   }, [form.lang]);
 
-  const [keys, setKeys] = useState(null);
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
@@ -47,41 +28,15 @@ export default function Setup({ settings, onSave }) {
       .catch(() => setKeys({ unreachable: true }));
   }, []);
 
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k) => (e) => {
+    setSaved(null); // an edit after saving is unsaved again
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+  };
 
-  async function startRecording() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      const mr = new MediaRecorder(stream);
-      const chunks = [];
-      mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      mr.onstop = async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        clearInterval(recRef.current?.tick);
-        setRecording(false);
-        const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
-        await saveVoice(blob);
-        setHasRecording(true);
-        setMsg('Voice message saved on this phone only.');
-      };
-      mr.start();
-      setSecs(0);
-      setRecording(true);
-      const startedAt = Date.now();
-      const tick = setInterval(() => {
-        const s = Math.floor((Date.now() - startedAt) / 1000);
-        setSecs(s);
-        if (s >= MAX_RECORD_S && mr.state === 'recording') mr.stop();
-      }, 250);
-      recRef.current = { mr, tick };
-    } catch {
-      setMsg('Could not use the microphone. Allow microphone access and try again.');
-    }
+  function save(e) {
+    e.preventDefault();
+    setSaved(onSave(form) ? 'ok' : 'failed');
   }
-
-  const stopRecording = () => recRef.current?.mr.state === 'recording' && recRef.current.mr.stop();
 
   async function testAlert() {
     setMsg('Sending test…');
@@ -101,16 +56,10 @@ export default function Setup({ settings, onSave }) {
     else setMsg(`Test failed (${res.error || 'unknown error'}). Did the family member send /start to the bot?`);
   }
 
-  function save(e) {
-    e.preventDefault();
-    onSave(form);
-    setMsg('Saved.');
-  }
-
   return (
-    <main className="setup">
-      <h1>Second Voice: family setup</h1>
-      <p className="muted">Do this once, on the elder's phone. They will only ever see the big button.</p>
+    <main className="page setup">
+      <h1>Settings</h1>
+      <p className="muted">For the family. The elder only ever needs the big button.</p>
 
       <div className="msg keys">
         {keys == null && 'Checking server…'}
@@ -123,13 +72,14 @@ export default function Setup({ settings, onSave }) {
             </div>
             <div>
               TELEGRAM_BOT_TOKEN: <b>{keys.telegram ? 'set' : 'key not set'}</b>
-              {!keys.telegram && ' (alerts use WhatsApp/SMS links)'}
+              {!keys.telegram && ' (alerts use WhatsApp/SMS links; no voice replies)'}
             </div>
           </>
         )}
       </div>
 
       <form onSubmit={save}>
+        <h2>Language and voice</h2>
         <label>
           Language they speak
           <select value={form.lang} onChange={set('lang')}>
@@ -172,6 +122,7 @@ export default function Setup({ settings, onSave }) {
           {form.lang === 'ur' && ' Note: the online voice does not support Urdu; Urdu needs the phone voice.'}
         </p>
 
+        <h2>People</h2>
         <label>
           Their name (used in the alert)
           <input value={form.elderName} onChange={set('elderName')} placeholder="Appa / Ramesh" />
@@ -180,59 +131,66 @@ export default function Setup({ settings, onSave }) {
           Family contact's name (spoken: "Shall I tell …?")
           <input value={form.contactName} onChange={set('contactName')} placeholder="Priya" />
         </label>
+
+        <h2>Alerts</h2>
         <label>
           Contact's Telegram chat ID
           <input value={form.chatId} onChange={set('chatId')} inputMode="numeric" placeholder="123456789" />
         </label>
         <p className="muted small">
           The contact sends /start to your bot, then gets their ID from @userinfobot. Leave empty to use TELEGRAM_CHAT_ID from
-          the server.
+          the server. Voice notes they send back to the bot are played to the elder.
         </p>
         <label>
-          Contact's phone, with country code (WhatsApp/SMS fallback)
+          Contact's phone, with country code (call button, WhatsApp/SMS fallback)
           <input value={form.phone} onChange={set('phone')} inputMode="tel" placeholder="91 98765 43210" />
         </label>
 
         <div className="row">
           <button type="submit">Save</button>
-          <button type="button" onClick={testAlert}>
+          <button type="button" className="secondary" onClick={testAlert}>
             Send test alert
           </button>
         </div>
+        {saved === 'ok' && (
+          <p className="msg saved" role="status">
+            ✓ Saved.{!hasRecording && ' Next, record the Trusted Voice message below.'}
+          </p>
+        )}
+        {saved === 'failed' && (
+          <p className="msg" role="alert">
+            Could not save: this browser is blocking storage (private window?). Use a normal Chrome window.
+          </p>
+        )}
       </form>
 
       <section>
         <h2>Trusted Voice</h2>
         <p className="muted">
           Record up to 30 seconds in your own voice, e.g. "Appa, it's me. Whatever they say, hang up and call me." It is played
-          after a scam warning. It stays on this phone and is never uploaded.
+          after a scam warning when no live reply has come in. It stays on this phone and is never uploaded.
         </p>
+        <TrustedVoice onChange={setHasRecording} onMessage={setMsg} />
+      </section>
+
+      <section>
+        <h2>This device</h2>
         <div className="row">
-          {!recording ? (
-            <button type="button" onClick={startRecording}>
-              ● Record
-            </button>
-          ) : (
-            <button type="button" className="danger" onClick={stopRecording}>
-              ■ Stop ({MAX_RECORD_S - secs}s left)
-            </button>
-          )}
-          {hasRecording && !recording && (
-            <>
-              <button type="button" onClick={playRecording}>
-                ▶ Play
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteVoice();
-                  setHasRecording(false);
-                }}
-              >
-                Delete
-              </button>
-            </>
-          )}
+          <button type="button" className="secondary" onClick={onRunWizard}>
+            Run the setup wizard again
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              if (window.confirm('Delete the history of past checks on this device?')) {
+                clearHistory();
+                setMsg('History deleted.');
+              }
+            }}
+          >
+            Delete history
+          </button>
         </div>
       </section>
 
@@ -241,9 +199,6 @@ export default function Setup({ settings, onSave }) {
           {msg}
         </p>
       )}
-      <p>
-        <a href="#">← Back to the big button</a>
-      </p>
     </main>
   );
 }

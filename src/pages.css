@@ -1,0 +1,545 @@
+/* The family side of Second Voice: tab bar, History, Guide, Settings, setup wizard,
+   plus the emergency actions and family-reply banner on the elder's screens.
+   Same tokens as styles.css; slightly smaller type, since the family reads these. */
+
+/* ---------- Tab bar ---------- */
+.with-tabs {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+.with-tabs .screen {
+  min-height: calc(100dvh - 76px - env(safe-area-inset-bottom));
+}
+.tabbar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: calc(76px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: rgba(10, 15, 28, 0.94);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--border);
+}
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 650;
+}
+.tab-icon {
+  width: 26px;
+  height: 26px;
+}
+.tab.on {
+  color: var(--accent);
+}
+.tab.on .tab-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 200, 61, 0.45));
+}
+
+/* ---------- Shared page layout ---------- */
+.page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px var(--gutter) 40px;
+  font-size: 19px;
+}
+.page h1 {
+  font-size: 32px;
+  margin: 0 0 6px;
+  line-height: 1.15;
+}
+.page h2 {
+  font-size: 22px;
+  margin: 0 0 6px;
+}
+.page > section,
+.page > form {
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 18px 20px 22px;
+  margin-top: 18px;
+}
+.setup form h2 {
+  margin-top: 22px;
+}
+.setup form h2:first-child {
+  margin-top: 4px;
+}
+.page button.secondary {
+  background: transparent;
+  color: var(--fg);
+  border: 2px solid #33405f;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* ---------- History ---------- */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 18px;
+}
+@media (min-width: 560px) {
+  .tiles {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.tile {
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tile-value {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.tile-label {
+  font-size: 15px;
+  color: var(--muted);
+}
+.tile.tone-scam .tile-value {
+  color: #ff8a8c;
+}
+.page > section.empty {
+  text-align: center;
+}
+.empty-icon {
+  width: 56px;
+  height: 56px;
+  color: var(--accent);
+  margin-top: 8px;
+}
+
+/* Horizontal bars: one series, one hue, value labelled at the bar end. */
+.hbars {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.hbars li {
+  display: grid;
+  grid-template-columns: minmax(110px, 38%) 1fr 2.2em;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+.hbars li:hover .hbar-fill {
+  filter: brightness(1.15);
+}
+.hbar-track {
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+.hbar-fill {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+.hbar-value {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  font-size: 15px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #33405f;
+  background: transparent;
+  color: var(--muted);
+}
+.chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1200;
+  font-weight: 700;
+}
+.checks {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 12px;
+}
+.check {
+  border: 1px solid var(--border);
+  border-inline-start: 6px solid var(--sus-1);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.check.risk-scam {
+  border-inline-start-color: var(--scam-2);
+}
+.check.risk-safe {
+  border-inline-start-color: var(--safe-2);
+}
+.check-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 3px 12px;
+  border-radius: 999px;
+  color: #111;
+  background: var(--sus-2);
+}
+.pill.risk-scam {
+  background: var(--scam-2);
+  color: #fff;
+}
+.pill.risk-safe {
+  background: var(--safe-2);
+}
+.check-type {
+  margin-top: 8px;
+  font-weight: 700;
+}
+.check-summary {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.tags:empty {
+  display: none;
+}
+.tag {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid #33405f;
+  color: var(--muted);
+}
+.tag.ok {
+  border-color: var(--safe-1);
+  color: var(--safe-2);
+}
+
+/* ---------- Guide ---------- */
+.rules ol {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.rules li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.rule-icon {
+  font-size: 24px;
+  line-height: 1.2;
+}
+.scams {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+.scam {
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.scam.open {
+  border-color: rgba(255, 200, 61, 0.45);
+}
+.scam-head {
+  display: flex;
+  align-items: stretch;
+}
+.scam-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: transparent;
+  border: 0;
+  color: var(--fg);
+  text-align: start;
+  font-size: 19px;
+  font-weight: 700;
+}
+.scam-icon {
+  font-size: 28px;
+}
+.scam-title {
+  flex: 1;
+}
+.chev {
+  font-size: 26px;
+  color: var(--muted);
+}
+.speak-btn {
+  width: 64px;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font-size: 22px;
+}
+.speak-btn.on {
+  background: var(--accent);
+  color: #1a1200;
+}
+.scam-body {
+  padding: 0 18px 16px;
+  font-size: 17px;
+}
+.scam-body p {
+  margin: 0;
+}
+.scam-body h3 {
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin: 14px 0 4px;
+}
+.scam-body ul {
+  margin: 0;
+  padding-inline-start: 22px;
+}
+.scam-body ul.do li::marker {
+  color: var(--safe-2);
+}
+
+/* ---------- Action buttons (Result and Guide) ---------- */
+.actions {
+  width: 100%;
+  display: grid;
+  gap: 12px;
+}
+.action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  border: 2px solid #33405f;
+  color: var(--fg);
+  background: var(--surface);
+  text-decoration: none;
+  font-weight: 750;
+  font-size: 20px;
+}
+.action-btn.primary {
+  background: var(--yes);
+  border-color: var(--yes);
+  color: #04210f;
+}
+/* Shows a number without dialing it (HELPLINE.canDial = false). */
+.action-btn.info {
+  cursor: default;
+  border-style: dashed;
+}
+.helpline .row .action-btn {
+  flex: 1 1 220px;
+}
+.alert-card.waiting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: center;
+  font-size: 22px;
+}
+.family-text {
+  margin: 0;
+  font-size: 24px;
+}
+
+/* ---------- Family reply banner (Home) ---------- */
+.reply-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  border: 2px solid var(--yes);
+  background: rgba(47, 209, 107, 0.12);
+  color: var(--fg);
+  font-weight: 750;
+  font-size: 22px;
+  text-align: start;
+  margin-top: 56px;
+}
+.reply-banner .icon {
+  width: 30px;
+  height: 30px;
+  color: var(--yes);
+  flex: none;
+}
+.reply-banner span:nth-child(2) {
+  flex: 1;
+}
+.reply-play {
+  font-size: 26px;
+  color: var(--yes);
+}
+
+/* ---------- Setup wizard ---------- */
+.wizard {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 18px;
+  display: flex;
+  gap: 8px;
+}
+.steps li {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #33405f;
+}
+.steps li.done {
+  background: var(--accent-deep);
+}
+.steps li.now {
+  background: var(--accent);
+}
+.wizard > .wiz-card {
+  margin-top: 0;
+}
+.wiz-hero {
+  width: 72px;
+  height: 72px;
+  color: var(--accent);
+  display: block;
+  margin: 8px 0 14px;
+}
+.wiz-hero.ok {
+  color: var(--safe-2);
+}
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.lang-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 2px solid #33405f;
+  background: #0d1426;
+  color: var(--fg);
+  text-align: start;
+}
+.lang-tile.on {
+  border-color: var(--accent);
+  background: rgba(255, 200, 61, 0.12);
+}
+.lang-native {
+  font-size: 22px;
+  font-weight: 750;
+}
+.lang-name {
+  font-size: 14px;
+  color: var(--muted);
+}
+.howto {
+  padding-inline-start: 24px;
+  margin: 8px 0 0;
+}
+.summary {
+  padding-inline-start: 22px;
+}
+.wiz-nav {
+  display: flex;
+  gap: 12px;
+  margin-top: auto; /* buttons sit at the bottom of the screen */
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, var(--bg) 30%);
+}
+.wiz-nav button {
+  flex: 1;
+  min-height: 60px;
+  border-radius: 16px;
+  font-weight: 800;
+  font-size: 20px;
+  border: 2px solid #33405f;
+  background: transparent;
+  color: var(--fg);
+}
+.wiz-nav button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1200;
+}

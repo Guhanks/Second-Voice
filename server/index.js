@@ -9,7 +9,7 @@ import { routeApi } from './router.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DIST = path.resolve(fileURLToPath(new URL('../dist', import.meta.url)));
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 3 * 1024 * 1024; // /api/transcribe carries up to ~2 MB of base64 audio
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -70,16 +70,16 @@ async function serveStatic(pathname, res) {
 }
 
 async function handle(req, res) {
-  let pathname;
+  let pathname, searchParams;
   try {
-    ({ pathname } = new URL(req.url, 'http://localhost'));
+    ({ pathname, searchParams } = new URL(req.url, 'http://localhost'));
   } catch {
     return send(res, 400, 'Bad request'); // e.g. "GET //[" must not crash the server
   }
   try {
     if (pathname.startsWith('/api/')) {
       const body = req.method === 'POST' ? await readJson(req) : null;
-      const out = await routeApi(req.method, pathname, body);
+      const out = await routeApi(req.method, pathname, body, searchParams);
       if (out.audio) return send(res, out.status, out.audio, { 'content-type': out.type, 'cache-control': 'no-store' });
       return send(res, out.status, JSON.stringify(out.body), { 'content-type': 'application/json' });
     }

@@ -1,11 +1,12 @@
 import { useRef } from 'react';
 import { t } from '../lib/i18n.js';
-import { MicIcon, ShieldIcon } from './icons.jsx';
+import { HeartIcon, MicIcon, ShieldIcon } from './icons.jsx';
 
 const LONG_PRESS_MS = 1500;
 
 // Home: one big button. A hidden long-press loads demo mode.
-export default function Home({ lang, onTap, onLongPress }) {
+// `reply`: an unplayed voice/text reply from the family, shown as a banner above the button.
+export default function Home({ lang, onTap, onLongPress, reply, onPlayReply, playingReply }) {
   const timer = useRef(null);
   const longFired = useRef(false);
 
@@ -28,6 +29,16 @@ export default function Home({ lang, onTap, onLongPress }) {
         <ShieldIcon className="brand-icon" />
         Second Voice
       </div>
+
+      {reply && (
+        <button type="button" className="reply-banner" onClick={onPlayReply} disabled={playingReply}>
+          <HeartIcon className={`icon ${playingReply ? 'heartbeat' : ''}`} />
+          <span>{t(lang, 'newMessage', { name: reply.from })}</span>
+          <span className="reply-play" aria-hidden="true">
+            {playingReply ? '…' : '▶'}
+          </span>
+        </button>
+      )}
 
       <div className="big-btn-wrap">
         <span className="halo halo-1" aria-hidden="true" />

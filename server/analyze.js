@@ -26,8 +26,8 @@ export function applyAuthorityFloor(v, transcript) {
 // the eval, usually in about 2 s, while 3.8 Flash was overloaded on every request.
 // GEMINI_MODEL (if set) goes first.
 const FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-const models = () => [...new Set([process.env.GEMINI_MODEL, ...FALLBACK_MODELS].filter(Boolean))];
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+export const models = () => [...new Set([process.env.GEMINI_MODEL, ...FALLBACK_MODELS].filter(Boolean))];
+export const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MAX_TRANSCRIPT = 4000;
 // The elder is waiting. The first model gets the most time (it answered in
 // 2-12 s in testing); later ones get less. Total stays under the client's 26 s.
@@ -60,7 +60,7 @@ const VERDICT_SCHEMA = {
 
 // Victims describe threats, drugs and arrests; don't let default filters block
 // the very descriptions we need to judge. Only clearly high-harm output is blocked.
-const SAFETY = [
+export const SAFETY = [
   'HARM_CATEGORY_HARASSMENT',
   'HARM_CATEGORY_HATE_SPEECH',
   'HARM_CATEGORY_SEXUALLY_EXPLICIT',

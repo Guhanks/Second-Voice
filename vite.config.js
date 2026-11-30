@@ -9,7 +9,7 @@ function devApi() {
     name: 'second-voice-dev-api',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const pathname = req.url.split('?')[0];
+        const { pathname, searchParams } = new URL(req.url, 'http://localhost');
         if (!pathname.startsWith('/api/')) return next();
         let body = null;
         if (req.method === 'POST') {
@@ -23,7 +23,7 @@ function devApi() {
         }
         try {
           const { routeApi } = await server.ssrLoadModule('/server/router.js');
-          const out = await routeApi(req.method, pathname, body);
+          const out = await routeApi(req.method, pathname, body, searchParams);
           res.statusCode = out.status;
           if (out.audio) {
             res.setHeader('content-type', out.type);
