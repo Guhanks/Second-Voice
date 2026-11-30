@@ -1,0 +1,15 @@
+# docker compose up  ->  http://localhost:3000
+# Starts with no .env file. Optional keys are read from .env if present (see .env.example).
+services:
+  app:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_TTS_MODEL: ${GEMINI_TTS_MODEL:-}
+      GEMINI_TTS_VOICE: ${GEMINI_TTS_VOICE:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    restart: unless-stopped

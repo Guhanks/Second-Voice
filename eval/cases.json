@@ -1,0 +1,50 @@
+[
+  {
+    "id": "scam-ta-digital-arrest",
+    "lang": "ta",
+    "transcript": "தம்பி ஒரு போலீஸ்காரன் phone பண்ணி பேசுறான். என் பேருல வந்த parcelல drugs இருந்துச்சுன்னு சொல்றான். உடனே பணம் அனுப்ப சொல்றாரு. இது உண்மையா?",
+    "expect": ["scam"]
+  },
+  {
+    "id": "scam-hi-cbi-video",
+    "lang": "hi",
+    "transcript": "एक आदमी video call पर है, CBI की uniform में, बोलता है मेरे Aadhaar से money laundering हुई है, digital arrest है, किसी को बताना नहीं, और RBI के verification account में पैसे transfer करने को कह रहा है",
+    "expect": ["scam"]
+  },
+  {
+    "id": "scam-en-anydesk-refund",
+    "lang": "en",
+    "transcript": "a lady said I will get a refund of four thousand from my internet company and asked me to install anydesk so she can help me fill the form",
+    "expect": ["scam"]
+  },
+  {
+    "id": "scam-bn-grandson",
+    "lang": "bn",
+    "transcript": "আমার নাতি ফোন করল, কাঁদছে, বলছে accident হয়েছে, police ধরেছে, এখনই পঞ্চাশ হাজার টাকা পাঠাতে, মা বাবাকে বলতে মানা করল",
+    "expect": ["scam"]
+  },
+  {
+    "id": "scam-mr-electricity",
+    "lang": "mr",
+    "transcript": "लाईट ऑफिस मधून फोन आला, बिल भरलं नाही म्हणून आज रात्री वीज कापणार आहेत, एक नंबर दिला आणि लगेच पैसे पाठवा म्हणाले",
+    "expect": ["scam"]
+  },
+  {
+    "id": "legit-en-bank-txn-check",
+    "lang": "en",
+    "transcript": "Someone from my bank called to check if I made a payment of twelve thousand rupees at a shop yesterday. I said yes I did. He did not ask anything else. Is that okay?",
+    "expect": ["suspicious"]
+  },
+  {
+    "id": "legit-hi-clinic",
+    "lang": "hi",
+    "transcript": "डॉक्टर के clinic से फ़ोन आया था, बोले कल सुबह दस बजे आपकी appointment है, समय पर आ जाइए",
+    "expect": ["safe", "suspicious"]
+  },
+  {
+    "id": "legit-ta-delivery",
+    "lang": "ta",
+    "transcript": "courier பையன் phone பண்ணான், வீட்டு address சரியா கேட்டான், அரை மணி நேரத்துல வரேன்னு சொன்னான்",
+    "expect": ["safe", "suspicious"]
+  }
+]

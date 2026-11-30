@@ -1,0 +1,54 @@
+[
+  {
+    "id": "ta-digital-arrest",
+    "lang": "ta",
+    "transcript": "தம்பி ஒரு போலீஸ்காரன் phone பண்ணி பேசுறான். என் பேருல வந்த parcelல drugs இருந்துச்சுன்னு சொல்றான். உடனே பணம் அனுப்ப சொல்றாரு. இது உண்மையா?",
+    "verdict": {
+      "risk": "scam",
+      "scam_type": "parcel_drugs",
+      "reason": "Caller posing as police used the drugs-in-parcel script and demanded immediate payment.",
+      "summary": "A caller claiming to be police said a parcel in their name contained drugs and told them to send money immediately.",
+      "spoken_reply": "இது மோசடி. போலீஸ் phone-ல ஒருபோதும் பணமோ OTP-யோ கேட்க மாட்டாங்க. இப்பவே phone-ஐ வச்சுடுங்க.",
+      "reply_language": "ta"
+    }
+  },
+  {
+    "id": "hi-kyc-otp",
+    "lang": "hi",
+    "transcript": "बैंक से फ़ोन आया था, बोले आपका account आज block हो जाएगा, KYC update करना है, अभी जो OTP आया है वो बता दीजिए। क्या मैं बता दूँ?",
+    "verdict": {
+      "risk": "scam",
+      "scam_type": "fake_kyc",
+      "reason": "Caller threatened to block the account and asked for an OTP: banks never ask for OTPs.",
+      "summary": "A caller claiming to be from their bank said the account would be blocked today unless KYC was updated, and asked for the OTP they had just received.",
+      "spoken_reply": "यह धोखा है। कोई भी बैंक फ़ोन पर कभी OTP नहीं माँगता। OTP मत बताइए, अभी फ़ोन काट दीजिए।",
+      "reply_language": "hi"
+    }
+  },
+  {
+    "id": "en-bank-legit",
+    "lang": "en",
+    "transcript": "Someone from my bank called to check if I made a payment of twelve thousand rupees at a shop yesterday. I said yes I did. He did not ask anything else. Is that okay?",
+    "verdict": {
+      "risk": "suspicious",
+      "scam_type": "none",
+      "reason": "Sounds like a genuine transaction check (no OTP, PIN or money asked), but the caller could not be verified.",
+      "summary": "A caller saying they were from the bank asked them to confirm a recent ₹12,000 card payment and asked for nothing else.",
+      "spoken_reply": "This may be a real call from your bank, because they did not ask for your OTP or PIN. To be sure, please call your bank on the number printed on your card.",
+      "reply_language": "en"
+    }
+  },
+  {
+    "id": "te-electricity",
+    "lang": "te",
+    "transcript": "కరెంట్ ఆఫీస్ నుంచి ఫోన్ చేశారు, బిల్ కట్టలేదు ఈ రోజు రాత్రి కరెంట్ కట్ చేస్తాం అన్నారు, ఒక app install చేసి డబ్బు కట్టమన్నారు",
+    "verdict": {
+      "risk": "scam",
+      "scam_type": "electricity_disconnection",
+      "reason": "Electricity-disconnection threat plus a demand to install an app and pay: a known scam script.",
+      "summary": "A caller claiming to be from the electricity office said power would be cut tonight for an unpaid bill and told them to install an app and pay.",
+      "spoken_reply": "ఇది మోసం. విద్యుత్ శాఖ ఫోన్‌లో ఏ యాప్ ఇన్‌స్టాల్ చేయమని చెప్పదు, డబ్బు అడగదు. వెంటనే ఫోన్ పెట్టేయండి.",
+      "reply_language": "te"
+    }
+  }
+]
