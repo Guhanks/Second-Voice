@@ -1,13 +1,15 @@
 import { useRef } from 'react';
 import { t } from '../lib/i18n.js';
-import { MicIcon, ShieldIcon } from './icons.jsx';
+import { MicIcon, ShieldIcon, CheckIcon, PhoneIcon, BookIcon, HeartIcon } from './icons.jsx';
 
 const LONG_PRESS_MS = 1500;
 
-// Home: one big button. A hidden long-press loads demo mode.
-export default function Home({ lang, onTap, onLongPress }) {
+// Home: the big button is still the one thing to press. Below it, three large
+// tiles for everyday use: today's check-in, call family, stories.
+export default function Home({ lang, onTap, onLongPress, profile, checkedIn, onCheckin, onStories, callHref, onConnect }) {
   const timer = useRef(null);
   const longFired = useRef(false);
+  const family = profile?.family?.[0]?.name;
 
   const down = () => {
     longFired.current = false;
@@ -24,9 +26,9 @@ export default function Home({ lang, onTap, onLongPress }) {
 
   return (
     <main className="screen home">
-      <div className="brand" aria-hidden="true">
+      <div className="brand" aria-hidden={!family}>
         <ShieldIcon className="brand-icon" />
-        Second Voice
+        {family ? <span className="protected">{t(lang, 'protectedBy', { name: family })}</span> : 'Second Voice'}
       </div>
 
       <div className="big-btn-wrap">
@@ -47,6 +49,31 @@ export default function Home({ lang, onTap, onLongPress }) {
           <span className="big-btn-label">{t(lang, 'tap')}</span>
         </button>
       </div>
+
+      <div className="tiles">
+        {profile && (
+          <button type="button" className={`tile ${checkedIn ? 'done' : 'checkin'}`} onClick={onCheckin}>
+            {checkedIn ? <CheckIcon className="tile-icon" /> : <HeartIcon className="tile-icon" />}
+            <span>{t(lang, checkedIn ? 'checkinDone' : 'checkinTile')}</span>
+          </button>
+        )}
+        {callHref && family && (
+          <a className="tile call" href={callHref}>
+            <PhoneIcon className="tile-icon" />
+            <span>{t(lang, 'callTile', { name: family })}</span>
+          </a>
+        )}
+        <button type="button" className="tile stories" onClick={onStories}>
+          <BookIcon className="tile-icon" />
+          <span>{t(lang, 'storiesTile')}</span>
+        </button>
+      </div>
+
+      {!profile && (
+        <button type="button" className="connect-link" onClick={onConnect}>
+          Connect to family
+        </button>
+      )}
     </main>
   );
 }

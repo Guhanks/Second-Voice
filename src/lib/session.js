@@ -1,18 +1,41 @@
 // The whole voice flow as one readable async function.
 //
-//  listen ─▶ detect language ─▶ analyse ─▶ speak verdict ─▶ consent ─▶ family alert ─▶ trusted voice
+//  hear ─▶ (language + verdict) ─▶ speak verdict ─▶ consent ─▶ family alert ─▶ trusted voice
 //     │ fail once: "please tell me once more" (never more than once)
 //     └ fail twice / no mic: three yes/no questions ─▶ verdict without a transcript
 //
-// `io` is the UI bridge supplied by App.jsx. Transcripts live only in this
-// function's memory and in React state, and are dropped when the session ends.
+// Hearing has two engines:
+//  - main: record the voice ourselves (recorder.js) and send it to Gemini
+//    (/api/listen), which transcribes, detects the language from the speech and
+//    judges the call in one step. Nobody has to pick a language.
+//  - fallback: the browser's own speech recogniser (speech.js) + /api/analyze,
+//    used when there is no key, no internet, or the free quota is used up.
+//
+// `io` is the UI bridge supplied by App.jsx. Audio and transcripts live only in
+// memory and are dropped when the session ends.
 
 import { listen, MIN_CONFIDENCE } from './speech.js';
 import { detectLanguage, isLang, LANGS } from './languages.js';
 import { t } from './i18n.js';
 import { parseYesNo } from './yesno.js';
-import { analyseTranscript, sendAlert } from './api.js';
+import {
+  analyseTranscript,
+  applyKeywordFloor,
+  cloudSpeechAvailable,
+  listenAudio,
+  markCloudSpeechDown,
+  sendAlert,
+} from './api.js';
+import { record, recorderSupported, releaseMic } from './recorder.js';
 import { loadVoice, playVoice } from './voiceStore.js';
+
+/** Should this attempt use recorded audio + Gemini? (Re-checked every attempt.) */
+async function useCloudSpeech() {
+  return recorderSupported() && (await cloudSpeechAvailable());
+}
+
+const VERDICT_FIELDS = ['risk', 'scam_type', 'reason', 'summary', 'spoken_reply', 'reply_language', 'model'];
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 
 const NO_MIC = new Set(['unsupported', 'denied', 'network']);
 const never = new Promise(() => {});
@@ -38,6 +61,8 @@ export async function runSession(io, { settings, demoCase }) {
 
   // 1. Capture the description ------------------------------------------------
   let transcript = null;
+  let heard = null; // the /api/listen result: transcript + language + verdict in one
+  let checkStarted = 0;
   if (demoCase) {
     io.show({ mode: 'listen', caption: t(lang, 'listening') });
     const words = demoCase.transcript.split(' ');
@@ -50,8 +75,59 @@ export async function runSession(io, { settings, demoCase }) {
   } else {
     let failures = 0;
     let nudged = false;
+    const onFailure = async () => {
+      failures += 1;
+      if (failures === 1) {
+        await say(t(lang, 'repeat'));
+        return 'retry';
+      }
+      return 'give-up'; // second failure: never ask "please repeat" again
+    };
     while (!signal.aborted) {
       io.show({ mode: 'listen', caption: t(lang, 'listening'), interim: '' });
+
+      if (await useCloudSpeech()) {
+        // Main engine: our own recording -> Gemini hears it.
+        const rec = await record({
+          signal,
+          silenceMs: 3000,
+          maxWaitMs: 20000,
+          maxTotalMs: 60000,
+          onLevel: io.level,
+          onSpeech: io.activity,
+        });
+        if (signal.aborted) return;
+        if (rec.status === 'nospeech') {
+          if (!nudged) {
+            nudged = true;
+            await say(t(lang, 'nudge'));
+            continue;
+          }
+          return io.home(); // 40 s of silence: back to the big button, quietly
+        }
+        if (rec.status === 'denied' || rec.status === 'unsupported') break; // yes/no path, buttons work
+        if (rec.status !== 'ok') {
+          markCloudSpeechDown(); // recorder broke before hearing anything: switch engines silently
+          releaseMic();
+          continue;
+        }
+        io.show({ mode: 'checking', caption: t(lang, 'checking') });
+        checkStarted = performance.now();
+        const r = await listenAudio(rec.wav, { mode: 'describe', lang, signal });
+        if (signal.aborted) return;
+        if (r.ok && r.body.clarity === 'clear' && r.body.transcript?.trim().length >= 2) {
+          heard = r.body;
+          break;
+        }
+        if (!r.ok) {
+          markCloudSpeechDown(); // next attempt uses the browser recogniser
+          releaseMic();
+        }
+        if ((await onFailure()) === 'retry') continue;
+        break;
+      }
+
+      // Fallback engine: the browser's own speech recogniser.
       const r = await listen({
         lang: LANGS[lang].bcp47,
         silenceMs: 3000,
@@ -77,21 +153,24 @@ export async function runSession(io, { settings, demoCase }) {
         return io.home(); // 40 s of silence: back to the big button, quietly
       }
       if (NO_MIC.has(r.status)) break; // straight to the yes/no path (buttons work without a mic)
-      failures += 1;
-      if (failures === 1) {
-        await say(t(lang, 'repeat'));
-        continue;
-      }
-      break; // second failure: never ask "please repeat" again
+      if ((await onFailure()) === 'retry') continue;
+      break;
     }
   }
   if (signal.aborted) return;
 
   // 2. Verdict ----------------------------------------------------------------
   let verdict;
-  if (transcript) {
+  if (heard) {
+    // Gemini heard the voice: language detected from the speech itself.
+    transcript = heard.transcript.trim();
+    if (isLang(heard.language)) lang = heard.language;
+    verdict = applyKeywordFloor(pick(heard, VERDICT_FIELDS), transcript, lang, 'voice');
+    if (isLang(verdict.reply_language)) lang = verdict.reply_language;
+  } else if (transcript) {
     lang = detectLanguage(transcript, lang);
     io.show({ mode: 'checking', caption: t(lang, 'checking'), interim: transcript });
+    checkStarted = performance.now();
     if (demoCase && !demoCase.live) {
       await sleep(1200, signal);
       verdict = { ...demoCase.verdict, source: 'demo' };
@@ -105,6 +184,14 @@ export async function runSession(io, { settings, demoCase }) {
   }
   if (signal.aborted || !verdict) return;
 
+  // Anonymous impact numbers: verdict, language, seconds to answer. Never the words.
+  if (!demoCase)
+    io.reportCheck?.({
+      risk: verdict.risk,
+      language: lang,
+      source: verdict.source,
+      latencyMs: checkStarted ? Math.round(performance.now() - checkStarted) : undefined,
+    });
   io.setVerdict(verdict);
   io.screen('result');
   io.show({ mode: 'result', caption: '' });
@@ -121,7 +208,7 @@ export async function runSession(io, { settings, demoCase }) {
     if (signal.aborted) return;
     if (answer === 'yes') {
       io.setAlert({ status: 'sending' });
-      const res = await sendAlert({ settings, verdict, transcript });
+      const res = await sendAlert({ settings, verdict, transcript, language: lang });
       if (signal.aborted) return;
       const sent = t(lang, 'sent', { name });
       const notSent = t(lang, 'notSent', { name });
@@ -140,11 +227,13 @@ export async function runSession(io, { settings, demoCase }) {
   if (signal.aborted) return;
 
   // 4. Trusted Voice ------------------------------------------------------------
-  if (verdict.risk === 'scam' && settings.contactName?.trim() && (await loadVoice())) {
+  // Recorded by the family in their app (paired phone), or in Setup on this phone.
+  const hasVoice = io.hasTrustedVoice ? await io.hasTrustedVoice() : !!(await loadVoice());
+  if (verdict.risk === 'scam' && settings.contactName?.trim() && hasVoice) {
     const answer = await askYesNo(io, lang, t(lang, 'askVoice', { name: settings.contactName.trim() }));
     if (answer === 'yes' && !signal.aborted) {
       io.show({ playingVoice: true });
-      await playVoice(signal);
+      await (io.playTrustedVoice ? io.playTrustedVoice(signal) : playVoice(signal));
       io.show({ playingVoice: false });
     }
   }
@@ -171,19 +260,21 @@ async function askYesNo(io, lang, question) {
     const ctl = new AbortController();
     const onAbort = () => ctl.abort();
     io.signal.addEventListener('abort', onAbort);
-    const voice = listen({
-      lang: LANGS[lang].bcp47,
-      silenceMs: 1800,
-      maxWaitMs: 15000,
-      maxTotalMs: 20000,
-      signal: ctl.signal,
-      onInterim: (text) => io.show({ interim: text }),
-      onActivity: io.activity,
-    }).then((r) => {
-      if (r.status === 'aborted') return never;
-      if (NO_MIC.has(r.status)) return never; // no mic: wait for a button press
-      return parseYesNo(r.transcript);
-    });
+    const voice = (await useCloudSpeech())
+      ? hearYesNoCloud(io, lang, question, ctl.signal)
+      : listen({
+          lang: LANGS[lang].bcp47,
+          silenceMs: 1800,
+          maxWaitMs: 15000,
+          maxTotalMs: 20000,
+          signal: ctl.signal,
+          onInterim: (text) => io.show({ interim: text }),
+          onActivity: io.activity,
+        }).then((r) => {
+          if (r.status === 'aborted') return never;
+          if (NO_MIC.has(r.status)) return never; // no mic: wait for a button press
+          return parseYesNo(r.transcript);
+        });
     const timeout = sleep(25000, ctl.signal).then(() => null);
 
     const answer = await Promise.race([button, voice, timeout]);
@@ -198,6 +289,25 @@ async function askYesNo(io, lang, question) {
   io.clearButton();
   io.show({ caption: '', interim: '' });
   return null;
+}
+
+/**
+ * One spoken yes/no answer through the main engine.
+ * Resolves 'yes' | 'no' | null (unclear: the question is re-asked), or never
+ * (no mic, or aborted: the buttons still answer).
+ */
+async function hearYesNoCloud(io, lang, question, signal) {
+  const rec = await record({ signal, silenceMs: 1500, maxWaitMs: 15000, maxTotalMs: 12000, onLevel: io.level, onSpeech: io.activity });
+  if (rec.status === 'aborted' || rec.status === 'denied' || rec.status === 'unsupported') return never;
+  if (rec.status !== 'ok') return null;
+  const r = await listenAudio(rec.wav, { mode: 'yesno', lang, question, signal });
+  if (!r.ok) {
+    markCloudSpeechDown(); // the next attempt uses the browser recogniser
+    releaseMic();
+    return null;
+  }
+  if (r.body.transcript) io.show({ interim: r.body.transcript });
+  return r.body.answer === 'yes' || r.body.answer === 'no' ? r.body.answer : null;
 }
 
 /** Fallback when speech recognition failed: three yes/no questions, no transcript needed. */

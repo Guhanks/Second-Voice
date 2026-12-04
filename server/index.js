@@ -5,11 +5,12 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { routeApi } from './router.js';
+import { serveApi, startHousekeeping } from './router.js';
+import { getDb } from './db.js';
+import { vapidKeys } from './push.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DIST = path.resolve(fileURLToPath(new URL('../dist', import.meta.url)));
-const MAX_BODY = 64 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -26,21 +27,6 @@ const MIME = {
 function send(res, status, body, headers = {}) {
   res.writeHead(status, headers);
   res.end(body);
-}
-
-async function readJson(req) {
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > MAX_BODY) throw Object.assign(new Error('too large'), { status: 413 });
-    chunks.push(chunk);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-  } catch {
-    return null; // handlers reject invalid input with a 400
-  }
 }
 
 async function serveStatic(pathname, res) {
@@ -70,19 +56,15 @@ async function serveStatic(pathname, res) {
 }
 
 async function handle(req, res) {
-  let pathname;
+  let url;
   try {
-    ({ pathname } = new URL(req.url, 'http://localhost'));
+    url = new URL(req.url, 'http://localhost');
   } catch {
     return send(res, 400, 'Bad request'); // e.g. "GET //[" must not crash the server
   }
+  const { pathname } = url;
   try {
-    if (pathname.startsWith('/api/')) {
-      const body = req.method === 'POST' ? await readJson(req) : null;
-      const out = await routeApi(req.method, pathname, body);
-      if (out.audio) return send(res, out.status, out.audio, { 'content-type': out.type, 'cache-control': 'no-store' });
-      return send(res, out.status, JSON.stringify(out.body), { 'content-type': 'application/json' });
-    }
+    if (pathname.startsWith('/api/')) return await serveApi(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     return await serveStatic(pathname, res);
   } catch (err) {
@@ -100,6 +82,10 @@ const server = http.createServer((req, res) => {
     else res.destroy();
   });
 });
+
+getDb(); // create the database and tables on first start
+vapidKeys(); // create the push-notification keys on first start
+startHousekeeping(); // delete data past the retention window
 
 server.listen(PORT, '0.0.0.0', () => {
   const on = (v) => (process.env[v] ? 'set' : 'not set');

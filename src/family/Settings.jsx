@@ -1,0 +1,248 @@
+// Family app settings.
+import { useEffect, useRef, useState } from 'react';
+import { LANGS, LANG_CODES } from '../lib/languages.js';
+import { familyApi } from '../lib/familyApi.js';
+import { Icon, timeAgo } from './ui.jsx';
+import PushSetup from './PushSetup.jsx';
+
+const MAX_S = 30;
+
+function VoiceRecorder({ state, refresh }) {
+  const h = state.household;
+  const [rec, setRec] = useState(null);
+  const [secs, setSecs] = useState(0);
+  const [msg, setMsg] = useState('');
+  const audioRef = useRef(null);
+
+  useEffect(() => () => rec?.stop(), [rec]);
+
+  async function start() {
+    setMsg('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const type = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+      const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      const chunks = [];
+      const t0 = Date.now();
+      const tick = setInterval(() => {
+        const s = Math.floor((Date.now() - t0) / 1000);
+        setSecs(s);
+        if (s >= MAX_S && mr.state === 'recording') mr.stop();
+      }, 250);
+      mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      mr.onstop = async () => {
+        clearInterval(tick);
+        stream.getTracks().forEach((t) => t.stop());
+        setRec(null);
+        const blob = new Blob(chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] });
+        setMsg('Saving…');
+        try {
+          await familyApi.uploadVoice(blob);
+          setMsg(`Saved. ${h.elderName} will hear it after a scam warning.`);
+          refresh();
+        } catch {
+          setMsg('Could not save the recording.');
+        }
+      };
+      mr.start();
+      setSecs(0);
+      setRec(mr);
+    } catch {
+      setMsg('Microphone not available. Allow microphone access and try again.');
+    }
+  }
+
+  return (
+    <div className="card-f" id="voice">
+      <h2>Your voice for {h.elderName}</h2>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Up to 30 seconds, in your own voice. After a scam warning, Second Voice asks {h.elderName}: “Do you want to hear your
+        family’s voice?” For example: “{h.elderName}, it’s me. Whatever they say, hang up and call me.”
+      </p>
+      {state.voice && !rec && (
+        <div className="row" style={{ marginBottom: 10 }}>
+          <audio ref={audioRef} src={familyApi.voiceUrl()} preload="none" />
+          <button type="button" className="btn ghost" onClick={() => audioRef.current?.play()}>
+            <Icon name="play" /> Play
+          </button>
+          <span className="muted small grow">
+            Recorded by {state.voice.by} · {timeAgo(state.voice.at)}
+          </span>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Delete recording"
+            onClick={async () => {
+              await familyApi.deleteVoice();
+              refresh();
+            }}
+          >
+            <Icon name="trash" />
+          </button>
+        </div>
+      )}
+      {!rec ? (
+        <button type="button" className="btn amber block" onClick={start}>
+          <Icon name="mic" /> {state.voice ? 'Record again' : 'Record my voice'}
+        </button>
+      ) : (
+        <button type="button" className="btn danger block" onClick={() => rec.stop()}>
+          <Icon name="stopSq" /> Stop · {MAX_S - secs}s left
+        </button>
+      )}
+      {msg && <p className="small">{msg}</p>}
+    </div>
+  );
+}
+
+export default function Settings({ state, nav, refresh, onSignOut }) {
+  const h = state.household;
+  const [form, setForm] = useState({
+    elderName: h.elderName,
+    elderLang: h.elderLang,
+    elderPhone: h.elderPhone || '',
+    checkinBy: h.checkinBy,
+    myName: state.me.name,
+    myPhone: state.me.phone || '',
+  });
+  const [saved, setSaved] = useState('');
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  useEffect(() => {
+    if (window.location.hash === '#voice') document.getElementById('voice')?.scrollIntoView({ behavior: 'smooth' });
+  }, []);
+
+  async function save(e) {
+    e.preventDefault();
+    setSaved('');
+    try {
+      await familyApi.update({
+        elderName: form.elderName,
+        elderLang: form.elderLang,
+        elderPhone: form.elderPhone,
+        checkinBy: form.checkinBy,
+        me: { name: form.myName, phone: form.myPhone },
+      });
+      setSaved('Saved. Their phone picks this up next time it opens.');
+      refresh();
+    } catch (err) {
+      setSaved(err.code === 'bad_time' ? 'Please pick a valid time.' : 'Could not save.');
+    }
+  }
+
+  return (
+    <div className="f-page">
+      <div className="f-top">
+        <h1 className="grow">Settings</h1>
+      </div>
+
+      <form className="card-f" onSubmit={save}>
+        <h2>{h.elderName}</h2>
+        <label className="field">
+          <span>What you call them</span>
+          <input value={form.elderName} onChange={set('elderName')} required />
+        </label>
+        <label className="field">
+          <span>Language</span>
+          <select value={form.elderLang} onChange={set('elderLang')}>
+            {LANG_CODES.map((c) => (
+              <option key={c} value={c}>
+                {LANGS[c].native} ({LANGS[c].name})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Their mobile number</span>
+          <input value={form.elderPhone} onChange={set('elderPhone')} inputMode="tel" placeholder="98765 01234" />
+        </label>
+        <label className="field">
+          <span>Daily check-in expected by</span>
+          <div className="row">
+            <input type="time" value={form.checkinBy} onChange={set('checkinBy')} disabled={!form.checkinBy} style={{ maxWidth: 160 }} />
+            <label className="row small" style={{ gap: 6 }}>
+              <input type="checkbox" checked={!!form.checkinBy} onChange={(e) => setForm((f) => ({ ...f, checkinBy: e.target.checked ? '11:00' : '' }))} />
+              Remind me if they miss it
+            </label>
+          </div>
+          <small>India time. If there’s no check-in by then, everyone in the family is notified once.</small>
+        </label>
+        <h2 style={{ marginTop: 18 }}>You</h2>
+        <label className="field">
+          <span>Your name</span>
+          <input value={form.myName} onChange={set('myName')} required />
+        </label>
+        <label className="field">
+          <span>Your mobile number</span>
+          <input value={form.myPhone} onChange={set('myPhone')} inputMode="tel" />
+          <small>Shown as a big “Call {form.myName || 'you'}” button on {form.elderName}’s phone.</small>
+        </label>
+        {saved && <p className={saved.startsWith('Saved') ? 'ok-msg' : 'error-msg'}>{saved}</p>}
+        <button type="submit" className="btn primary block">
+          Save
+        </button>
+      </form>
+
+      <p className="section-title">Alerts on this phone</p>
+      <PushSetup on={state.me.pushOn} />
+
+      <p className="section-title">Voice</p>
+      <VoiceRecorder state={state} refresh={refresh} />
+
+      <p className="section-title">Family</p>
+      <div className="card-f">
+        {state.members.map((m) => (
+          <div key={m.id} className="row" style={{ padding: '6px 0' }}>
+            <span className="avatar" style={{ width: 36, height: 36, fontSize: 16 }}>
+              {m.name.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="grow">
+              {m.name} {m.id === state.me.id && <span className="muted small">(you)</span>}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <p className="section-title">{h.elderName}’s phone</p>
+      <div className="card-f">
+        {state.devices.length === 0 && <p className="muted" style={{ marginTop: 0 }}>Not connected yet.</p>}
+        {state.devices.map((d) => (
+          <div key={d.id} className="row" style={{ padding: '6px 0' }}>
+            <Icon name="phone" />
+            <span className="grow small">
+              Connected {timeAgo(d.pairedAt)} · active {timeAgo(d.lastSeen)}
+            </span>
+            <button
+              type="button"
+              className="btn ghost"
+              style={{ minHeight: 40, padding: '8px 12px' }}
+              onClick={async () => {
+                if (window.confirm(`Disconnect this phone? ${h.elderName} will stop sending you alerts from it.`)) {
+                  await familyApi.removeDevice(d.id);
+                  refresh();
+                }
+              }}
+            >
+              Disconnect
+            </button>
+          </div>
+        ))}
+        <button type="button" className="btn ghost block" style={{ marginTop: 8 }} onClick={() => nav('/family/connect')}>
+          <Icon name="qr" /> Connect {state.devices.length ? 'another' : 'their'} phone
+        </button>
+      </div>
+
+      <p className="section-title">Privacy</p>
+      <div className="card-f small">
+        <p style={{ marginTop: 0 }}>
+          You see a call’s details only when {h.elderName} says “yes, tell my family”. Otherwise you only see how many calls
+          were checked. Phone calls are never recorded, and {h.elderName}’s voice is used only to answer, never stored. Alerts
+          and check-ins are deleted after 30 days; your voice message stays until you delete it.
+        </p>
+        <button type="button" className="btn danger block" onClick={onSignOut}>
+          Sign out of this phone
+        </button>
+      </div>
+    </div>
+  );
+}

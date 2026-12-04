@@ -1,0 +1,373 @@
+// A household = one elder + their family members + the elder's phone(s).
+// Family members use the Family app (token per member). The elder's phone is a
+// paired "device" (token per device), paired by scanning a QR code from the
+// Family app. All functions return plain data; HTTP lives in router.js.
+import { isLang, LANGS } from '../src/lib/languages.js';
+import { getDb, hashToken, newCode, newId, newToken, now } from './db.js';
+import { checkedInToday, recentCheckins, setCheckinTime } from './checkin.js';
+
+const PAIR_TTL_MS = 15 * 60 * 1000; // a QR code is valid for 15 minutes
+const INVITE_TTL_MS = 7 * 86400000;
+const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+export class HttpError extends Error {
+  constructor(status, error) {
+    super(error);
+    this.status = status;
+    this.error = error;
+  }
+}
+
+// ---------- Auth ----------------------------------------------------------------
+
+export function memberByToken(token) {
+  if (!token) return null;
+  return getDb().prepare('SELECT * FROM members WHERE token_hash = ?').get(hashToken(token)) || null;
+}
+
+export function deviceByToken(token) {
+  if (!token) return null;
+  const d = getDb().prepare('SELECT * FROM devices WHERE token_hash = ?').get(hashToken(token));
+  if (d) getDb().prepare('UPDATE devices SET last_seen = ? WHERE id = ?').run(now(), d.id);
+  return d || null;
+}
+
+// ---------- Household and members ---------------------------------------------
+
+/** The family member who sets it up creates the household. */
+export function createHousehold(body) {
+  const elderName = str(body?.elderName, 60);
+  const memberName = str(body?.memberName, 60);
+  const elderLang = isLang(body?.elderLang) ? body.elderLang : 'en';
+  if (!elderName || !memberName) throw new HttpError(400, 'names_required');
+  const db = getDb();
+  const householdId = newId('hh');
+  const token = newToken();
+  db.prepare('INSERT INTO households (id, created_at, elder_name, elder_lang, elder_phone) VALUES (?, ?, ?, ?, ?)').run(
+    householdId,
+    now(),
+    elderName,
+    elderLang,
+    str(body?.elderPhone, 20),
+  );
+  const memberId = insertMember(householdId, memberName, str(body?.relation, 30), str(body?.phone, 20), token);
+  return { householdId, memberId, token };
+}
+
+function insertMember(householdId, name, relation, phone, token) {
+  const id = newId('mem');
+  getDb()
+    .prepare('INSERT INTO members (id, household_id, name, relation, phone, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, householdId, name, relation, phone, hashToken(token), now());
+  return id;
+}
+
+export function updateHousehold(member, body) {
+  const db = getDb();
+  const h = db.prepare('SELECT * FROM households WHERE id = ?').get(member.household_id);
+  const elderName = str(body?.elderName, 60) || h.elder_name;
+  const elderLang = isLang(body?.elderLang) ? body.elderLang : h.elder_lang;
+  const voiceMode = ['auto', 'cloud'].includes(body?.voiceMode) ? body.voiceMode : h.voice_mode;
+  db.prepare('UPDATE households SET elder_name = ?, elder_lang = ?, voice_mode = ? WHERE id = ?').run(
+    elderName,
+    elderLang,
+    voiceMode,
+    h.id,
+  );
+  if (typeof body?.checkinBy === 'string') setCheckinTime(member, body.checkinBy);
+  if (typeof body?.elderPhone === 'string')
+    db.prepare('UPDATE households SET elder_phone = ? WHERE id = ?').run(str(body.elderPhone, 20), h.id);
+  if (body?.me) {
+    const name = str(body.me.name, 60) || member.name;
+    const phone = typeof body.me.phone === 'string' ? str(body.me.phone, 20) : member.phone;
+    db.prepare('UPDATE members SET name = ?, phone = ? WHERE id = ?').run(name, phone, member.id);
+  }
+  return { ok: true };
+}
+
+function issueCode(householdId, kind, ttl) {
+  const db = getDb();
+  db.prepare('DELETE FROM codes WHERE household_id = ? AND kind = ?').run(householdId, kind);
+  let code;
+  do code = newCode(kind === 'pair' ? 6 : 8);
+  while (db.prepare('SELECT 1 FROM codes WHERE code = ?').get(code));
+  const expiresAt = now() + ttl;
+  db.prepare('INSERT INTO codes (code, kind, household_id, expires_at) VALUES (?, ?, ?, ?)').run(code, kind, householdId, expiresAt);
+  return { code, expiresAt };
+}
+
+function takeCode(code, kind) {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM codes WHERE code = ? AND kind = ?').get(str(code, 12).toUpperCase(), kind);
+  if (!c || c.expires_at < now()) throw new HttpError(404, 'code_invalid_or_expired');
+  return c;
+}
+
+/** Family app: a code (shown as a QR) to connect the elder's phone. */
+export const createPairCode = (member) => issueCode(member.household_id, 'pair', PAIR_TTL_MS);
+
+/** Elder's phone: exchange the code for a device token. Single use. */
+export function pairDevice(body) {
+  const c = takeCode(body?.code, 'pair');
+  const db = getDb();
+  db.prepare('DELETE FROM codes WHERE code = ?').run(c.code);
+  const token = newToken();
+  const id = newId('dev');
+  db.prepare('INSERT INTO devices (id, household_id, token_hash, label, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?)').run(
+    id,
+    c.household_id,
+    hashToken(token),
+    str(body?.label, 40),
+    now(),
+    now(),
+  );
+  return { deviceId: id, token, profile: deviceProfile({ household_id: c.household_id }) };
+}
+
+/** Family app: a link to add another family member. */
+export const createInvite = (member) => issueCode(member.household_id, 'invite', INVITE_TTL_MS);
+
+export function joinInvite(body) {
+  const c = takeCode(body?.code, 'invite');
+  const name = str(body?.name, 60);
+  if (!name) throw new HttpError(400, 'name_required');
+  const token = newToken();
+  const memberId = insertMember(c.household_id, name, str(body?.relation, 30), str(body?.phone, 20), token);
+  return { householdId: c.household_id, memberId, token };
+}
+
+export function removeDevice(member, deviceId) {
+  getDb().prepare('DELETE FROM devices WHERE id = ? AND household_id = ?').run(str(deviceId, 40), member.household_id);
+  return { ok: true };
+}
+
+// ---------- What each side sees --------------------------------------------------
+
+/** What the elder's phone needs: their language and who is looking after them. */
+export function deviceProfile(device) {
+  const db = getDb();
+  const h = db.prepare('SELECT * FROM households WHERE id = ?').get(device.household_id);
+  const members = db
+    .prepare('SELECT name, relation, phone FROM members WHERE household_id = ? ORDER BY created_at')
+    .all(device.household_id);
+  const hasVoice = !!db.prepare('SELECT 1 FROM voices WHERE household_id = ?').get(device.household_id);
+  return {
+    elderName: h.elder_name,
+    elderLang: h.elder_lang,
+    voiceMode: h.voice_mode,
+    family: members.map((m) => ({ name: m.name, relation: m.relation, phone: m.phone })),
+    hasVoice,
+    checkinBy: h.checkin_by,
+    checkedInToday: checkedInToday(device.household_id),
+  };
+}
+
+const publicAlert = (a, replies = []) => ({
+  id: a.id,
+  createdAt: a.created_at,
+  risk: a.risk,
+  scamType: a.scam_type,
+  reason: a.reason,
+  summary: a.summary,
+  transcript: a.transcript,
+  language: a.language,
+  status: a.status,
+  replies: replies.map((r) => ({ id: r.id, text: r.text, by: r.name, createdAt: r.created_at })),
+});
+
+/** Everything the Family app's dashboard shows, for one member. */
+export function familyState(member) {
+  const db = getDb();
+  const h = db.prepare('SELECT * FROM households WHERE id = ?').get(member.household_id);
+  const members = db
+    .prepare('SELECT id, name, relation, phone, created_at FROM members WHERE household_id = ? ORDER BY created_at')
+    .all(h.id);
+  const pushOn = db.prepare('SELECT COUNT(*) AS n FROM push_subs WHERE member_id = ?').get(member.id).n > 0;
+  const devices = db
+    .prepare('SELECT id, label, created_at, last_seen FROM devices WHERE household_id = ? ORDER BY created_at')
+    .all(h.id);
+  const alerts = db.prepare('SELECT * FROM alerts WHERE household_id = ? ORDER BY created_at DESC LIMIT 50').all(h.id);
+  const weekAgo = now() - 7 * 86400000;
+  // Counts only: the elder's checks are private unless they choose to alert family.
+  const checks = db
+    .prepare("SELECT risk, COUNT(*) AS n FROM events WHERE household_id = ? AND type = 'check' AND created_at > ? GROUP BY risk")
+    .all(h.id, weekAgo);
+  const lastCheck = db
+    .prepare("SELECT MAX(created_at) AS t FROM events WHERE household_id = ? AND type = 'check'")
+    .get(h.id).t;
+  const voice = db.prepare('SELECT member_id, created_at FROM voices WHERE household_id = ?').get(h.id);
+  return {
+    me: { id: member.id, name: member.name, phone: member.phone, pushOn },
+    household: {
+      elderName: h.elder_name,
+      elderLang: h.elder_lang,
+      elderLangName: LANGS[h.elder_lang].name,
+      voiceMode: h.voice_mode,
+      checkinBy: h.checkin_by,
+      elderPhone: h.elder_phone,
+    },
+    checkins: recentCheckins(h.id, 7),
+    checkedInToday: checkedInToday(h.id),
+    members: members.map((m) => ({ id: m.id, name: m.name, relation: m.relation, joinedAt: m.created_at })),
+    devices: devices.map((d) => ({ id: d.id, label: d.label, pairedAt: d.created_at, lastSeen: d.last_seen })),
+    alerts: alerts.map((a) => publicAlert(a)),
+    week: {
+      checks: checks.reduce((n, c) => n + c.n, 0),
+      byRisk: Object.fromEntries(checks.map((c) => [c.risk || 'unknown', c.n])),
+      lastCheck: lastCheck || null,
+    },
+    voice: voice ? { by: members.find((m) => m.id === voice.member_id)?.name || '', at: voice.created_at } : null,
+  };
+}
+
+// ---------- Alerts and replies ---------------------------------------------------
+
+/** The elder said "yes, tell my family": store the alert (with their words). */
+export function recordAlert(device, body) {
+  const v = body?.verdict || {};
+  const risk = ['scam', 'suspicious', 'safe'].includes(v.risk) ? v.risk : 'suspicious';
+  const id = newId('al');
+  getDb()
+    .prepare(
+      `INSERT INTO alerts (id, household_id, device_id, created_at, risk, scam_type, reason, summary, transcript, language)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      device.household_id,
+      device.id,
+      now(),
+      risk,
+      str(v.scam_type, 40),
+      str(v.reason, 400),
+      str(v.summary, 600),
+      str(body?.transcript, 2000),
+      isLang(body?.language) ? body.language : '',
+    );
+  return getAlert(device.household_id, id);
+}
+
+export function getAlert(householdId, alertId) {
+  const db = getDb();
+  const a = db.prepare('SELECT * FROM alerts WHERE id = ? AND household_id = ?').get(str(alertId, 40), householdId);
+  if (!a) throw new HttpError(404, 'alert_not_found');
+  const replies = db
+    .prepare(
+      'SELECT r.*, m.name FROM replies r LEFT JOIN members m ON m.id = r.member_id WHERE r.alert_id = ? ORDER BY r.created_at',
+    )
+    .all(a.id);
+  return publicAlert(a, replies);
+}
+
+export function markAlert(member, alertId, status) {
+  if (!['seen', 'resolved'].includes(status)) throw new HttpError(400, 'bad_status');
+  const db = getDb();
+  getAlert(member.household_id, alertId); // 404 if not theirs
+  db.prepare('UPDATE alerts SET status = ?, seen_at = COALESCE(seen_at, ?) WHERE id = ? AND status != ?').run(
+    status,
+    now(),
+    alertId,
+    'resolved',
+  );
+  return getAlert(member.household_id, alertId);
+}
+
+/** A family member's reply, shown and spoken on the elder's phone. */
+export function addReply(member, alertId, body) {
+  const text = str(body?.text, 200);
+  if (!text) throw new HttpError(400, 'text_required');
+  if (alertId) getAlert(member.household_id, alertId);
+  const id = newId('rep');
+  getDb()
+    .prepare('INSERT INTO replies (id, alert_id, household_id, member_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, alertId || null, member.household_id, member.id, text, now());
+  if (alertId) markAlert(member, alertId, 'seen');
+  return { id, text, by: member.name, createdAt: now(), alertId: alertId || null };
+}
+
+// ---------- Trusted voice (recorded by family, played on the elder's phone) -----
+
+const VOICE_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav'];
+export const MAX_VOICE_BYTES = 1.5 * 1024 * 1024;
+
+export function saveVoice(member, raw, contentType) {
+  const mime = VOICE_TYPES.find((t) => String(contentType || '').startsWith(t));
+  if (!mime) throw new HttpError(415, 'unsupported_audio');
+  if (!raw?.length || raw.length < 1000) throw new HttpError(400, 'audio_too_short');
+  getDb()
+    .prepare(
+      `INSERT INTO voices (household_id, member_id, mime, data, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(household_id) DO UPDATE SET member_id = excluded.member_id, mime = excluded.mime, data = excluded.data, created_at = excluded.created_at`,
+    )
+    .run(member.household_id, member.id, mime, raw, now());
+  return { ok: true };
+}
+
+export function getVoice(householdId) {
+  const v = getDb().prepare('SELECT mime, data FROM voices WHERE household_id = ?').get(householdId);
+  if (!v) throw new HttpError(404, 'no_voice');
+  return { audio: Buffer.from(v.data), type: v.mime };
+}
+
+export function deleteVoice(member) {
+  getDb().prepare('DELETE FROM voices WHERE household_id = ?').run(member.household_id);
+  return { ok: true };
+}
+
+// ---------- Anonymous impact metrics --------------------------------------------
+
+/** One check finished. No words, only the verdict, language and timing. */
+export function recordCheck(device, body) {
+  getDb()
+    .prepare('INSERT INTO events (household_id, type, created_at, risk, language, source, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(
+      device?.household_id || null,
+      'check',
+      now(),
+      ['scam', 'suspicious', 'safe'].includes(body?.risk) ? body.risk : null,
+      isLang(body?.language) ? body.language : null,
+      str(body?.source, 20) || null,
+      Number.isFinite(body?.latencyMs) ? Math.max(0, Math.min(600000, Math.round(body.latencyMs))) : null,
+    );
+  return { ok: true };
+}
+
+export function logEvent(type, householdId = null) {
+  getDb().prepare('INSERT INTO events (household_id, type, created_at) VALUES (?, ?, ?)').run(householdId, type, now());
+}
+
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+
+/** Anonymous totals across every household, for the public impact page. */
+export function impactStats() {
+  const db = getDb();
+  const count = (sql, ...p) => db.prepare(sql).get(...p).n;
+  const checks = db.prepare("SELECT risk, language, source, latency_ms FROM events WHERE type = 'check'").all();
+  const byRisk = {};
+  const byLanguage = {};
+  for (const c of checks) {
+    byRisk[c.risk || 'unknown'] = (byRisk[c.risk || 'unknown'] || 0) + 1;
+    if (c.language) byLanguage[c.language] = (byLanguage[c.language] || 0) + 1;
+  }
+  const alerts = db.prepare('SELECT a.created_at, MIN(r.created_at) AS first_reply FROM alerts a LEFT JOIN replies r ON r.alert_id = a.id GROUP BY a.id').all();
+  const replyMinutes = alerts.filter((a) => a.first_reply).map((a) => (a.first_reply - a.created_at) / 60000);
+  return {
+    households: count('SELECT COUNT(*) AS n FROM households'),
+    familyMembers: count('SELECT COUNT(*) AS n FROM members'),
+    checks: checks.length,
+    byRisk,
+    byLanguage,
+    medianVerdictSeconds: (() => {
+      const m = median(checks.map((c) => c.latency_ms).filter((x) => x != null));
+      return m == null ? null : Math.round(m / 100) / 10;
+    })(),
+    alertsSent: alerts.length,
+    alertsAnswered: replyMinutes.length,
+    medianReplyMinutes: replyMinutes.length ? Math.round(median(replyMinutes) * 10) / 10 : null,
+    since: db.prepare('SELECT MIN(created_at) AS t FROM events').get().t,
+  };
+}

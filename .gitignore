@@ -6,5 +6,7 @@ dist/
 !.env.example
 *.log
 eval/*.wav
+eval/audio/
 .DS_Store
 readme.py
+data/

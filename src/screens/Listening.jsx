@@ -3,7 +3,7 @@ import { MicIcon, CloseIcon, SpeakerIcon } from './icons.jsx';
 
 // Listening: a large pulsing circle so the user knows they are being heard.
 // It also hosts the "checking" state and the yes/no fallback questions.
-export default function Listening({ lang, ui, asking, onAnswer, onHome }) {
+export default function Listening({ lang, ui, asking, onAnswer, onHome, choices, onChoice }) {
   const checking = ui.mode === 'checking';
   // While the app is talking the mic is closed: show a calm speaker, not the pulsing mic.
   const state = checking ? 'checking' : ui.speaking ? 'speaking' : 'live';
@@ -44,6 +44,15 @@ export default function Listening({ lang, ui, asking, onAnswer, onHome }) {
         </div>
       )}
       {asking && <YesNo lang={lang} onAnswer={onAnswer} />}
+      {choices && (
+        <div className="choices">
+          {choices.map((c) => (
+            <button key={c.key} type="button" className={`choice ${c.key}`} onClick={() => onChoice(c.key)}>
+              <span aria-hidden="true">{c.emoji}</span> {c.label}
+            </button>
+          ))}
+        </div>
+      )}
     </main>
   );
 }

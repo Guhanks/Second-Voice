@@ -3,6 +3,7 @@ import { keywordCheck } from './keywords.js';
 import { t } from './i18n.js';
 import { isLang } from './languages.js';
 import { buildAlertText } from './alertText.js';
+import { deviceToken } from './deviceApi.js';
 
 // The server tries up to 3 models at 8 s each; after that the offline check answers.
 const ANALYZE_TIMEOUT_MS = 26000;
@@ -39,20 +40,7 @@ export async function analyseTranscript(transcript, lang, signal) {
       signal: ctl.signal,
     });
     if (!res.ok) throw new Error(`analyze ${res.status}`);
-    const v = await res.json();
-    const replyLang = isLang(v.reply_language) ? v.reply_language : lang;
-    // Safety floor: high-signal words present but the model said "safe" -> be cautious.
-    if (v.risk === 'safe' && kw.score >= 3) {
-      return {
-        ...v,
-        risk: 'suspicious',
-        reason: `${v.reason} (Raised to suspicious: high-risk words heard: ${kw.hits.slice(0, 4).join(', ')}.)`,
-        spoken_reply: t(replyLang, 'fbSuspicious'),
-        reply_language: replyLang,
-        source: 'llm+floor',
-      };
-    }
-    return { ...v, reply_language: replyLang, source: 'llm' };
+    return applyKeywordFloor(await res.json(), transcript, lang, 'llm');
   } catch (err) {
     if (signal?.aborted) throw err;
     return offlineVerdict(kw, lang);
@@ -62,34 +50,118 @@ export async function analyseTranscript(transcript, lang, signal) {
   }
 }
 
-/** Returns { ok, error?, text, waLink?, smsLink? } */
-export async function sendAlert({ settings, verdict, transcript }) {
+/** Safety floor: high-signal words present but the model said "safe" -> be cautious. */
+export function applyKeywordFloor(v, transcript, lang, source) {
+  const kw = keywordCheck(transcript);
+  const replyLang = isLang(v.reply_language) ? v.reply_language : lang;
+  if (v.risk === 'safe' && kw.score >= 3) {
+    return {
+      ...v,
+      risk: 'suspicious',
+      reason: `${v.reason} (Raised to suspicious: high-risk words heard: ${kw.hits.slice(0, 4).join(', ')}.)`,
+      spoken_reply: t(replyLang, 'fbSuspicious'),
+      reply_language: replyLang,
+      source: `${source}+floor`,
+    };
+  }
+  return { ...v, reply_language: replyLang, source };
+}
+
+// ---------- Recorded voice -> Gemini (/api/listen) ------------------------------
+
+let cloud = null;
+/** Is server-side speech recognition usable right now? (Gemini key set and online.) */
+export function cloudSpeechAvailable() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+  cloud ??= fetch('/api/health', { signal: AbortSignal.timeout(4000) })
+    .then((r) => r.json())
+    .then((h) => Boolean(h.gemini))
+    .catch(() => {
+      cloud = null; // try again next session
+      return false;
+    });
+  return cloud;
+}
+/** Stop using server-side speech for a while (quota used up, key rejected, offline). */
+export function markCloudSpeechDown() {
+  cloud = Promise.resolve(false);
+  setTimeout(() => (cloud = null), 60000);
+}
+
+const LISTEN_TIMEOUT = { describe: 32000, yesno: 18000, checkin: 24000 };
+
+/**
+ * Send recorded WAV to /api/listen. Never throws except on abort.
+ * @returns {Promise<{ok:true, body:object} | {ok:false, error:string, status?:number}>}
+ */
+export async function listenAudio(wav, { mode = 'describe', lang, question, signal } = {}) {
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  signal?.addEventListener('abort', onAbort);
+  const timer = setTimeout(() => ctl.abort(), LISTEN_TIMEOUT[mode] || 32000);
+  const qs = new URLSearchParams({ mode });
+  if (lang) qs.set('lang', lang);
+  if (question) qs.set('q', question.slice(0, 300));
+  try {
+    const res = await fetch(`/api/listen?${qs}`, {
+      method: 'POST',
+      headers: { 'content-type': 'audio/wav' },
+      body: wav,
+      signal: ctl.signal,
+    });
+    const body = await res.json().catch(() => ({}));
+    return res.ok ? { ok: true, body } : { ok: false, status: res.status, error: body.error || 'error' };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return { ok: false, error: 'network' };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+/**
+ * The elder said yes: tell the family. A paired phone sends to its household
+ * (free push to every family member's phone); an unpaired phone can still use
+ * the optional Telegram bot. WhatsApp/SMS links are the always-free fallback.
+ * Returns { ok, error?, text, waLink?, smsLink? }
+ */
+export async function sendAlert({ settings, verdict, transcript, language }) {
   const payload = {
+    verdict: {
+      risk: verdict.risk,
+      scam_type: verdict.scam_type,
+      reason: verdict.reason,
+      summary: verdict.summary,
+    },
+    transcript: transcript || '',
+    language,
     chatId: settings.chatId?.trim() || undefined,
+    elderName: settings.elderName,
+  };
+  const text = buildAlertText({
     elderName: settings.elderName,
     risk: verdict.risk,
     scamType: verdict.scam_type,
     reason: verdict.reason,
     summary: verdict.summary,
-    transcript: transcript || '',
-    timestamp: new Date().toISOString(),
-  };
-  const text = buildAlertText(payload);
-  const digits = (settings.phone || '').replace(/\D/g, '');
+    transcript,
+  });
+  let digits = (settings.phone || '').replace(/\D/g, '');
+  if (digits.length === 10) digits = `91${digits}`;
   const links = digits
     ? {
         waLink: `https://wa.me/${digits}?text=${encodeURIComponent(text)}`,
         smsLink: `sms:+${digits}?body=${encodeURIComponent(text)}`,
       }
     : {};
+  const headers = { 'content-type': 'application/json' };
+  const token = deviceToken();
+  if (token) headers.authorization = `Bearer ${token}`;
   try {
-    const res = await fetch('/api/alert', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const res = await fetch('/api/alert', { method: 'POST', headers, body: JSON.stringify(payload) });
     const body = await res.json().catch(() => ({}));
-    return { ok: res.ok, error: body.error, text, ...links };
+    return { ok: res.ok && body.ok !== false, error: body.error, text, ...links };
   } catch {
     return { ok: false, error: 'network', text, ...links };
   }

@@ -82,6 +82,49 @@ export function SendIcon({ className = 'icon' }) {
   );
 }
 
+export function PhoneIcon({ className = 'icon' }) {
+  return (
+    <svg className={className} {...base}>
+      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.8 2z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function BookIcon({ className = 'icon' }) {
+  return (
+    <svg className={className} {...base}>
+      <path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z" fill="currentColor" opacity="0.2" />
+      <path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z" {...stroke} />
+    </svg>
+  );
+}
+
+export function PlayIcon({ className = 'icon' }) {
+  return (
+    <svg className={className} {...base}>
+      <path d="M7 4l13 8-13 8z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function PauseIcon({ className = 'icon' }) {
+  return (
+    <svg className={className} {...base}>
+      <rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" />
+      <rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function NextIcon({ className = 'icon' }) {
+  return (
+    <svg className={className} {...base}>
+      <path d="M5 4l10 8-10 8z" fill="currentColor" />
+      <rect x="17" y="4" width="3" height="16" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function HeartIcon({ className = 'icon' }) {
   return (
     <svg className={className} {...base}>

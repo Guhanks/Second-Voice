@@ -16,7 +16,14 @@ export async function tts(body) {
   if (!text) return fail(400, 'missing_text');
   if (text.length > MAX_TEXT) return fail(413, 'text_too_long');
   if (body?.lang !== undefined && !isLang(body.lang)) return fail(400, 'bad_lang');
+  return synthesize(text); // the HTTP route always uses the app's own calm style and voice
+}
 
+/**
+ * Text -> speech. `style` and `voice` are for internal tools only (e.g. the
+ * eval script voicing test cases as elderly speakers), never set from HTTP.
+ */
+export async function synthesize(text, { style = STYLE, voice = VOICE() } = {}) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return fail(503, 'not_configured');
 
@@ -30,11 +37,11 @@ export async function tts(body) {
         input: [
           {
             type: 'user_input',
-            content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: STYLE }] }],
+            content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style }] }],
           },
         ],
         response_format: { type: 'audio' }, // unary default: 24 kHz mono 16-bit WAV
-        generation_config: { speech_config: [{ voice: VOICE() }] },
+        generation_config: { speech_config: [{ voice }] },
       }),
       signal: AbortSignal.timeout(20000),
     });

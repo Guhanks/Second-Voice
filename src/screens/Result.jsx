@@ -1,6 +1,6 @@
 import { t } from '../lib/i18n.js';
 import YesNo from './YesNo.jsx';
-import { AlertIcon, CheckIcon, HeartIcon, SendIcon, ShieldIcon, StopIcon } from './icons.jsx';
+import { AlertIcon, CheckIcon, HeartIcon, PhoneIcon, SendIcon, ShieldIcon, StopIcon } from './icons.jsx';
 
 // Where the verdict came from (llm / offline / fallback / demo): only with ?debug=1.
 const DEBUG = new URLSearchParams(window.location.search).has('debug');
@@ -9,7 +9,7 @@ const VERDICT_ICON = { scam: StopIcon, suspicious: AlertIcon, safe: ShieldIcon }
 
 // Result: verdict in one word, the spoken reply in very large text,
 // then the consent question and alert status.
-export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome }) {
+export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome, emergencyCalls = false }) {
   if (!verdict) return null;
   const Icon = VERDICT_ICON[verdict.risk] || AlertIcon;
   return (
@@ -79,6 +79,22 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         <section className="card alert-card status ok" aria-live="polite">
           <HeartIcon className="alert-icon heartbeat" />
         </section>
+      )}
+
+      {verdict.risk === 'scam' && !asking && (
+        // Real calls to the helpline stay off while the product is being tested.
+        <button
+          type="button"
+          className="helpline-btn"
+          disabled={!emergencyCalls}
+          onClick={() => emergencyCalls && (window.location.href = 'tel:1930')}
+        >
+          <PhoneIcon className="alert-icon" />
+          <span>
+            {t(lang, 'call1930')}
+            {!emergencyCalls && <small>disabled during testing</small>}
+          </span>
+        </button>
       )}
 
       {!asking && (

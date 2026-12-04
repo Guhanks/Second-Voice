@@ -9,32 +9,15 @@ function devApi() {
     name: 'second-voice-dev-api',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const pathname = req.url.split('?')[0];
-        if (!pathname.startsWith('/api/')) return next();
-        let body = null;
-        if (req.method === 'POST') {
-          let raw = '';
-          for await (const chunk of req) raw += chunk;
-          try {
-            body = JSON.parse(raw || '{}');
-          } catch {
-            /* handled as invalid input */
-          }
-        }
+        const url = new URL(req.url, 'http://localhost');
+        if (!url.pathname.startsWith('/api/')) return next();
         try {
-          const { routeApi } = await server.ssrLoadModule('/server/router.js');
-          const out = await routeApi(req.method, pathname, body);
-          res.statusCode = out.status;
-          if (out.audio) {
-            res.setHeader('content-type', out.type);
-            return res.end(out.audio);
-          }
-          res.setHeader('content-type', 'application/json');
-          res.end(JSON.stringify(out.body));
+          const { serveApi } = await server.ssrLoadModule('/server/router.js');
+          await serveApi(req, res, url);
         } catch (err) {
-          console.error(err);
-          res.statusCode = 500;
-          res.end(JSON.stringify({ error: 'internal' }));
+          if (err.status !== 413) console.error(err);
+          res.statusCode = err.status === 413 ? 413 : 500;
+          res.end(JSON.stringify({ error: err.status === 413 ? 'too_large' : 'internal' }));
         }
       });
     },

@@ -1,0 +1,232 @@
+// The Family app dashboard.
+import { useState } from 'react';
+import { telHref } from '../lib/http.js';
+import { familyApi } from '../lib/familyApi.js';
+import { Icon, MOOD, RISK, Sheet, clock, timeAgo } from './ui.jsx';
+import QuickReplies from './QuickReplies.jsx';
+import PushSetup from './PushSetup.jsx';
+
+function greeting() {
+  const h = Number(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }));
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+export default function Home({ state, nav, refresh, offline }) {
+  const { household: h, me } = state;
+  const [sheet, setSheet] = useState(null);
+  const [invite, setInvite] = useState(null);
+  const phone = state.devices[0];
+  const online = phone && Date.now() - phone.lastSeen < 10 * 60000;
+  const newAlert = state.alerts.find((a) => a.status === 'new');
+  const today = state.checkedInToday ? state.checkins[0] : null;
+  const weekAgo = Date.now() - 7 * 86400000;
+  const checkinsWeek = state.checkins.filter((c) => c.createdAt > weekAgo).length;
+  const scamsWeek = state.alerts.filter((a) => a.createdAt > weekAgo && a.risk === 'scam').length;
+  const call = telHref(h.elderPhone);
+
+  const activity = [
+    ...state.alerts.map((a) => ({ kind: 'alert', t: a.createdAt, a })),
+    ...state.checkins.map((c) => ({ kind: 'checkin', t: c.createdAt, c })),
+  ]
+    .sort((x, y) => y.t - x.t)
+    .slice(0, 6);
+
+  async function makeInvite() {
+    setSheet('invite');
+    try {
+      const inv = await familyApi.invite();
+      setInvite(`${window.location.origin}/family/join?code=${inv.code}`);
+    } catch {
+      setInvite('');
+    }
+  }
+
+  return (
+    <div className="f-page">
+      <div className="f-top">
+        <div className="grow">
+          <h1>
+            {greeting()}, {me.name}
+          </h1>
+          <p className="sub">{offline ? 'Offline: showing the last update' : `Looking after ${h.elderName} with Second Voice`}</p>
+        </div>
+      </div>
+
+      {newAlert && (
+        <button type="button" className={`urgent ${newAlert.risk === 'scam' ? '' : 'amber'}`} onClick={() => nav(`/family/alert/${newAlert.id}`)}>
+          <Icon name={RISK[newAlert.risk].icon} size={34} />
+          <span className="grow">
+            <strong>
+              {h.elderName}: {RISK[newAlert.risk].label.toLowerCase()} call · {timeAgo(newAlert.createdAt)}
+            </strong>
+            <span className="clamp">{newAlert.summary || newAlert.reason}</span>
+          </span>
+        </button>
+      )}
+      {today?.needsHelp && (
+        <button type="button" className="urgent" onClick={() => call && (window.location.href = call)}>
+          <Icon name="heart" size={34} />
+          <span className="grow">
+            <strong>{h.elderName} said they’re not well</strong>
+            {today.note}
+          </span>
+        </button>
+      )}
+
+      <div className="card-f">
+        <div className="elder-hero">
+          <div className="avatar" aria-hidden="true">
+            {h.elderName.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="grow">
+            <h2 style={{ margin: 0 }}>{h.elderName}</h2>
+            <div className="small">
+              {phone ? (
+                <>
+                  <span className={`status-dot ${online ? '' : 'off'}`} />
+                  Protected · phone active {timeAgo(phone.lastSeen)}
+                </>
+              ) : (
+                <>
+                  <span className="status-dot off" />
+                  Phone not connected yet
+                </>
+              )}
+            </div>
+            <div className="muted small">Speaks {h.elderLangName}</div>
+          </div>
+        </div>
+        {!phone && (
+          <button type="button" className="btn amber block" style={{ marginTop: 14 }} onClick={() => nav('/family/connect')}>
+            <Icon name="qr" /> Connect {h.elderName}’s phone
+          </button>
+        )}
+      </div>
+
+      <div className="card-f">
+        <div className="row between">
+          <h2 style={{ margin: 0 }}>Today’s check-in</h2>
+          {h.checkinBy && <span className="muted small">expected by {h.checkinBy}</span>}
+        </div>
+        {today ? (
+          <div className="row" style={{ marginTop: 10 }}>
+            <span style={{ fontSize: 30 }} aria-hidden="true">
+              {MOOD[today.mood]?.emoji}
+            </span>
+            <div className="grow">
+              <b>{MOOD[today.mood]?.label}</b> <span className="muted small">· {timeAgo(today.createdAt)}</span>
+              {today.note && <div className="small">{today.note}</div>}
+            </div>
+          </div>
+        ) : (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            No check-in yet today.{' '}
+            {h.checkinBy ? `If there’s none by ${h.checkinBy}, you’ll be notified.` : 'Reminders are off.'}
+          </p>
+        )}
+      </div>
+
+      <div className="actions">
+        <a className="action primary" href={call || undefined} aria-disabled={!call} onClick={(e) => !call && (e.preventDefault(), nav('/family/settings'))}>
+          <Icon name="phone" /> {call ? `Call ${h.elderName}` : `Add ${h.elderName}’s number`}
+        </a>
+        <button type="button" className="action" onClick={() => setSheet('message')} disabled={!phone}>
+          <Icon name="send" /> Send a message
+        </button>
+        <button type="button" className="action" onClick={() => nav('/family/settings#voice')}>
+          <Icon name="mic" /> {state.voice ? 'Your voice message' : 'Record your voice'}
+        </button>
+        <button type="button" className="action" onClick={makeInvite}>
+          <Icon name="users" /> Invite family
+        </button>
+      </div>
+
+      {!me.pushOn && (
+        <>
+          <p className="section-title">Alerts on this phone</p>
+          <PushSetup />
+        </>
+      )}
+
+      <p className="section-title">This week</p>
+      <div className="stats">
+        <div className="stat">
+          <b>{state.week.checks}</b>
+          <span>calls checked</span>
+        </div>
+        <div className="stat">
+          <b style={{ color: scamsWeek ? 'var(--f-scam)' : undefined }}>{scamsWeek}</b>
+          <span>scams flagged</span>
+        </div>
+        <div className="stat">
+          <b>{checkinsWeek}</b>
+          <span>check-ins</span>
+        </div>
+      </div>
+
+      <p className="section-title">Recent</p>
+      <div className="card-f" style={{ paddingTop: 4, paddingBottom: 4 }}>
+        {activity.length === 0 && <p className="muted">Nothing yet. Alerts and check-ins from {h.elderName} will appear here.</p>}
+        {activity.map((x) =>
+          x.kind === 'alert' ? (
+            <button key={x.a.id} type="button" className="item" onClick={() => nav(`/family/alert/${x.a.id}`)}>
+              <span className={`lead ${RISK[x.a.risk].cls}`}>
+                <Icon name={RISK[x.a.risk].icon} />
+              </span>
+              <span className="grow">
+                <b>{RISK[x.a.risk].label} call</b>
+                <span className="clamp muted small">{x.a.summary || x.a.reason}</span>
+              </span>
+              <span className="when">{timeAgo(x.t)}</span>
+            </button>
+          ) : (
+            <div key={x.c.id} className="item" style={{ cursor: 'default' }}>
+              <span className={`lead ${MOOD[x.c.mood].cls}`}>{MOOD[x.c.mood].emoji}</span>
+              <span className="grow">
+                <b>Check-in: {MOOD[x.c.mood].label.toLowerCase()}</b>
+                {x.c.note && <span className="clamp muted small">{x.c.note}</span>}
+              </span>
+              <span className="when">{clock(x.t)}</span>
+            </div>
+          ),
+        )}
+      </div>
+
+      {sheet === 'message' && (
+        <Sheet title={`Message ${h.elderName}`} onClose={() => setSheet(null)}>
+          <p className="muted small">They’ll hear it spoken aloud in {h.elderLangName} on their phone.</p>
+          <QuickReplies lang={h.elderLang} elderName={h.elderName} onSent={refresh} />
+        </Sheet>
+      )}
+      {sheet === 'invite' && (
+        <Sheet title="Invite family" onClose={() => setSheet(null)}>
+          <p className="muted">Anyone with this link can join and get {h.elderName}’s alerts. It works for 7 days.</p>
+          {invite === null ? (
+            <div className="spin" />
+          ) : invite ? (
+            <div className="stack">
+              <p className="quote small" style={{ wordBreak: 'break-all' }}>
+                {invite}
+              </p>
+              <div className="btn-row">
+                <button type="button" className="btn ghost" onClick={() => navigator.clipboard?.writeText(invite)}>
+                  <Icon name="copy" /> Copy
+                </button>
+                <a
+                  className="btn green"
+                  href={`https://wa.me/?text=${encodeURIComponent(`Join me in looking after ${h.elderName} on Second Voice: ${invite}`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Icon name="share" /> WhatsApp
+                </a>
+              </div>
+            </div>
+          ) : (
+            <p className="error-msg">Could not create an invite.</p>
+          )}
+        </Sheet>
+      )}
+    </div>
+  );
+}

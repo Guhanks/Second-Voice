@@ -39,7 +39,7 @@ Copy `.env.example` to `.env`:
 |---|---|---|
 | `GEMINI_API_KEY` | The scam-detection call (server-side only). Free key from [Google AI Studio](https://aistudio.google.com/apikey), no billing | Offline keyword check gives a cautious warning |
 | `GEMINI_MODEL` | Optional: a model to try first | Tries `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` |
-| `PORT` | Optional: port for `docker compose` / `npm start` | 3000 |
+| `PORT` | Optional: port for `npm start` only. `docker compose` always serves on 3000 | 3000 |
 | `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | Optional: the natural voice for phones without a voice in the language | `gemini-3.8-flash-lite-tts`, voice `Sulafat` (warm) |
 | `TELEGRAM_BOT_TOKEN` | Sending the family alert | WhatsApp / SMS buttons with the message pre-filled |
 | `TELEGRAM_CHAT_ID` | Default alert recipient | Set per device in `/#setup` |
@@ -59,8 +59,10 @@ npx vercel          # then add the env vars in the Vercel dashboard
 ## Tests
 
 ```bash
-npm test        # 54 checks, no keys or network needed
-npm run eval    # live: 8 transcripts through Gemini, plus a Tamil voice sample
+npm test             # 74 checks, no keys or network needed (WAV encoding, speech detection, consent parsing…)
+npm run eval         # live: 8 transcripts through Gemini, plus a Tamil voice sample
+npm run make-audio   # voice the eval cases as worried, slow speakers (+ a noisy copy) into eval/audio/
+npm run listen-check -- eval/audio/scam-ta-digital-arrest-noisy.wav   # what Gemini hears from a recording
 ```
 
 `npm run eval` needs `GEMINI_API_KEY` in `.env`. It runs 8 hand-written transcripts (5 scams in Tamil, Hindi, English, Bengali and Marathi, plus 3 legitimate calls) through the real model. A legitimate call flagged as `scam` is a prompt bug: fix it in `server/prompt.js` first.
@@ -80,9 +82,9 @@ npm run eval    # live: 8 transcripts through Gemini, plus a Tamil voice sample
 
 | Stage | Implementation |
 |---|---|
-| Mic capture | Web Speech API, `continuous` mode, mic closes after **3 s of silence** (not 1 s) |
-| STT | Browser `SpeechRecognition` with the session's `xx-IN` locale |
-| Language | Detected from the script of the first utterance (Devanagari is split into Hindi or Marathi, and Bengali script into Bengali or Assamese, by marker words), locked for the session, and switched if the model reports a different `reply_language` |
+| Mic capture | The app records the voice itself (`src/lib/recorder.js`) with the browser's noise suppression, echo cancellation and gain control on, converts it to 16 kHz WAV, and detects speech from the audio level with an adaptive noise floor. The mic closes after **3 s of silence** (not 1 s), waits up to 20 s for speech, and stops at 60 s |
+| Speech to text | **Gemini hears the recording** (`POST /api/listen`): it transcribes in the language's own script, detects the language **from the speech itself**, rates `clarity`, and judges the call, all in one call (about 3–4 s). If there's no key, no internet or no free quota, it falls back to the browser's `SpeechRecognition` and `/api/analyze` |
+| Language | Detected from the voice by Gemini; nobody picks a language. The Setup language is only a hint, and the browser fallback detects it from the transcript's script |
 | Verdict | One call to Google Gemini (free tier) with a JSON-schema output: `risk`, `scam_type`, `reason`, `summary`, `spoken_reply`, `reply_language`. Free models are sometimes overloaded, so it tries `gemini-3.6-flash` (11 s), then `gemini-3.8-flash` and `gemini-3.5-flash-lite` (6 s each). Measured on 30 Nov 2026: usually about 2 s, up to about 17 s when it had to fall back. Past 26 s the offline check answers. A caller claiming to be a bank, police or government can never be rated "safe"; this is enforced in code, not just in the prompt |
 | Reply | The phone's own voice (`speechSynthesis` at **0.85×**) when installed. Otherwise natural speech from Gemini TTS (`/api/tts`, calm and slow, warm voice), with the next phrases prefetched while the verdict plays. Always shown in 36 px text too. Setup can force the natural voice |
 | Consent | Spoken yes/no in any of the 13 languages, or two huge Yes/No buttons. **Nothing is sent without a yes.** |
@@ -97,7 +99,8 @@ npm run eval    # live: 8 transcripts through Gemini, plus a Tamil voice sample
 
 | Situation | What Second Voice does |
 |---|---|
-| Low confidence (< 0.6) or garbled | Treated as a failure, never guessed. First failure: one gentle "please tell me once more" |
+| Unclear audio or garbled speech | Gemini's `clarity: "unclear"` (or browser confidence below 0.6) counts as a failure, never a guess. First failure: one gentle "please tell me once more" |
+| No key, quota used up, or Gemini unreachable | Switches to the browser's own speech recogniser for the rest of the session |
 | Second failure | No more "please repeat". Asks three yes/no questions: money? police/official? keep it secret? Three yeses give a **scam** verdict with no transcript |
 | Still nothing understood | "I could not hear you clearly, but if someone is asking for money, hang up." Then offers the family alert anyway |
 | No microphone or STT unsupported | Goes straight to the yes/no questions, answered with the buttons |
@@ -119,9 +122,9 @@ npm run eval    # live: 8 transcripts through Gemini, plus a Tamil voice sample
 
 ## Known limits
 
-- **Speech recognition** uses Chrome's Web Speech engine: all 13 locales, but quality varies and it needs a network connection.
+- **Speech recognition** is Gemini listening to the recording. Tested on generated elderly-style voices, including with background noise. It has **not yet been tested on real elderly speakers**; that's the next step. The browser fallback works in Chrome only and needs a network connection.
 - **Voice.** Phones often lack voices for Odia, Assamese and others; then the Gemini natural voice is used, which needs internet. Gemini TTS does not support Urdu, so Urdu relies on the phone's voice. Offline *and* without a phone voice, the reply is text only. `/#setup` shows which voice will be used and has a test button.
-- **Noise suppression.** The Web Speech API does not accept a processed audio stream, so the main defence against a shouting scammer on speakerphone is the 0.6 confidence gate plus the yes/no fallback. The Trusted Voice recording uses `noiseSuppression`.
+- **Noise.** The recording uses the browser's noise suppression, and speech detection learns the room's background level. A loud TV can still keep the mic open until the 60 s cap, and unclear audio falls back to the yes/no questions.
 - **Free-tier limits.** Gemini's free tier has per-day request limits (see your project in AI Studio). When they run out the app falls back to the offline keyword check. `/api/analyze` is public, so add a rate limit before sharing the URL widely.
 - **Free-tier data use.** On Google's free tier, prompts may be used to improve Google's products. For real users' transcripts, switch the project to the paid tier, which does not use them.
 - **Translations** were written for this prototype. Have native speakers review `src/lib/i18n.js` before real use.

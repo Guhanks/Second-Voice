@@ -1,10 +1,11 @@
 # docker compose up  ->  http://localhost:3000
 # Starts with no .env file. Optional keys are read from .env if present (see .env.example).
+# Households, alerts and check-ins are kept in the `sv-data` volume (SQLite).
 services:
   app:
     build: .
     ports:
-      - "${PORT:-3000}:3000"
+      - "3000:3000"
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
@@ -12,4 +13,12 @@ services:
       GEMINI_TTS_VOICE: ${GEMINI_TTS_VOICE:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+    volumes:
+      - sv-data:/app/data
     restart: unless-stopped
+
+volumes:
+  sv-data:

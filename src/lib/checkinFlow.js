@@ -1,0 +1,79 @@
+// Daily check-in on the elder's phone: "How are you feeling today?"
+// They answer by voice (Gemini hears the mood) or tap one of three big buttons.
+// The family sees it; "unwell" or "I need help" notifies them straight away.
+import { t } from './i18n.js';
+import { isLang } from './languages.js';
+import { cloudSpeechAvailable, listenAudio, markCloudSpeechDown } from './api.js';
+import { record, recorderSupported, releaseMic } from './recorder.js';
+import { deviceApi } from './deviceApi.js';
+
+const never = new Promise(() => {});
+const TAPPED = {
+  well: { mood: 'well', needsHelp: false, note: 'Tapped “I’m well”.' },
+  okay: { mood: 'okay', needsHelp: false, note: 'Tapped “Not so well”.' },
+  help: { mood: 'unwell', needsHelp: true, note: 'Tapped “I need help”.' },
+};
+
+async function hearCheckin(io, lang, signal) {
+  if (!recorderSupported() || !(await cloudSpeechAvailable())) return never; // buttons only
+  const rec = await record({ signal, silenceMs: 2500, maxWaitMs: 15000, maxTotalMs: 30000, onLevel: io.level, onSpeech: io.activity });
+  if (rec.status !== 'ok') return rec.status === 'aborted' ? never : null;
+  io.show({ mode: 'checking', caption: t(lang, 'checking') });
+  const r = await listenAudio(rec.wav, { mode: 'checkin', lang, signal });
+  if (!r.ok) {
+    markCloudSpeechDown();
+    return null;
+  }
+  return r.body.clarity === 'clear' && r.body.mood !== 'unclear' ? r.body : null;
+}
+
+/** @returns {Promise<'done'|'cancelled'>} */
+export async function runCheckin(io, { lang, name }) {
+  const { signal } = io;
+  io.screen('checkin');
+  io.show({ mode: 'listen', caption: t(lang, 'checkinAsk'), interim: '' });
+  const tapped = io.waitChoice();
+  await io.say(t(lang, 'checkinAsk'), lang);
+  if (signal.aborted) return 'cancelled';
+
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  signal.addEventListener('abort', onAbort);
+  const timeout = new Promise((r) => setTimeout(() => r(null), 45000));
+  let heard = null;
+  let choice = null;
+  // First answer wins: their voice, a button, or nothing for 45 s.
+  const first = await Promise.race([tapped.then((c) => ({ c })), hearCheckin(io, lang, ctl.signal).then((v) => ({ v })), timeout]);
+  ctl.abort();
+  signal.removeEventListener('abort', onAbort);
+  releaseMic();
+  if (signal.aborted) return 'cancelled';
+  if (first?.c) choice = first.c;
+  else if (first?.v) heard = first.v;
+  else {
+    // Voice wasn't clear: the three buttons stay up for one more try.
+    io.show({ mode: 'listen', caption: t(lang, 'checkinAsk') });
+    choice = await Promise.race([tapped, new Promise((r) => setTimeout(() => r(null), 30000))]);
+  }
+  io.clearChoice();
+  if (!heard && !choice) return 'cancelled';
+
+  const body = heard
+    ? { mood: heard.mood, needsHelp: heard.needs_help === true, note: heard.note, language: isLang(heard.language) ? heard.language : lang }
+    : { ...TAPPED[choice], language: lang };
+  let sent = false;
+  try {
+    await deviceApi.checkin(body);
+    sent = true;
+  } catch {
+    sent = false;
+  }
+  io.show({ mode: 'listen', caption: '' });
+  const replyLang = heard && isLang(heard.language) ? heard.language : lang;
+  const reply = !sent
+    ? t(replyLang, 'notSent', { name })
+    : heard?.spoken_reply || t(replyLang, body.mood === 'well' ? 'ciWell' : 'ciTell', { name });
+  await io.say(reply, replyLang);
+  io.checkedIn?.(body);
+  return 'done';
+}

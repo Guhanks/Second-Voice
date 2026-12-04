@@ -8,3 +8,5 @@ dist
 eval/*.wav
 *.log
 readme.py
+data
+eval/audio

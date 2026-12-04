@@ -1,17 +1,31 @@
+// The elder's app (/app). One big button for "is this call a scam?", plus
+// everyday companions: daily check-in, call family, stories. When paired with
+// the family's app, its language and family come from the household, alerts go
+// to every family phone, and family messages are spoken aloud as they arrive.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Home from './screens/Home.jsx';
 import Listening from './screens/Listening.jsx';
 import Result from './screens/Result.jsx';
 import Setup from './screens/Setup.jsx';
+import Story from './screens/Story.jsx';
+import PairCode from './screens/PairCode.jsx';
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { runSession } from './lib/session.js';
+import { runCheckin } from './lib/checkinFlow.js';
 import { clearSpeechCache, prefetchSpeech, speak, stopSpeaking } from './lib/tts.js';
 import { LANGS } from './lib/languages.js';
 import { t } from './lib/i18n.js';
 import { loadDemoCase } from './lib/demo.js';
+import { releaseMic } from './lib/recorder.js';
+import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode } from './lib/deviceApi.js';
+import { telHref } from './lib/http.js';
+import { registerSW, setManifest } from './lib/pwa.js';
+
+const setLevel = (v) => document.documentElement.style.setProperty('--level', v.toFixed(3));
 
 const params = new URLSearchParams(window.location.search);
 const DEMO_PARAM = params.get('demo'); // "1" = canned verdicts, "live" = real API on demo transcripts
+const PAIR_PARAM = params.get('pair'); // from the QR code shown in the Family app
 const EMPTY_UI = {
   mode: 'listen',
   caption: '',
@@ -24,20 +38,69 @@ const EMPTY_UI = {
 
 const getRoute = () => (window.location.hash === '#setup' ? 'setup' : 'app');
 
+/** Settings as the session needs them: the household's, when this phone is paired. */
+function effectiveSettings(local, profile) {
+  if (!profile) return local;
+  const fam = profile.family?.[0] || {};
+  return {
+    ...local,
+    lang: profile.elderLang || local.lang,
+    voiceMode: profile.voiceMode || local.voiceMode,
+    elderName: profile.elderName,
+    contactName: fam.name || '',
+    phone: fam.phone || '',
+    chatId: '', // paired phones alert the household, not a Telegram chat
+  };
+}
+
 export default function App() {
   const [route, setRoute] = useState(getRoute);
-  const [settings, setSettings] = useState(loadSettings);
-  const [screen, setScreen] = useState('home');
+  const [localSettings, setLocalSettings] = useState(loadSettings);
+  const [profile, setProfile] = useState(cachedProfile);
+  const settings = effectiveSettings(localSettings, profile);
+  const [screen, setScreen] = useState(PAIR_PARAM ? 'pairing' : 'home');
   const [lang, setLang] = useState(settings.lang);
   const [ui, setUi] = useState(EMPTY_UI);
   const [verdict, setVerdict] = useState(null);
   const [alert, setAlert] = useState(null);
   const [asking, setAsking] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [message, setMessage] = useState(null); // a family member's message on screen
+  const [health, setHealth] = useState({});
 
   const sessionRef = useRef(null);
   const answerRef = useRef(null);
+  const choiceRef = useRef(null);
   const greetedAt = useRef(0);
+  const lastPulse = useRef(0);
+  const pendingMessages = useRef([]);
   const demoIndex = useRef(Number(params.get('case') || 0));
+
+  useEffect(() => {
+    setManifest('/app.webmanifest', '#0a0f1c');
+    document.title = 'Second Voice';
+    registerSW();
+    deviceApi.health().then(setHealth).catch(() => {});
+  }, []);
+
+  // Connect by QR (/app?pair=CODE), or refresh the household profile.
+  useEffect(() => {
+    (async () => {
+      if (PAIR_PARAM) {
+        window.history.replaceState(null, '', '/app');
+        try {
+          const p = await pairWithCode(PAIR_PARAM);
+          setProfile(p);
+          setLang(p.elderLang);
+          setScreen('paired');
+        } catch (err) {
+          setScreen(err.code === 'code_invalid_or_expired' ? 'pair-expired' : 'pair');
+        }
+        return;
+      }
+      if (deviceToken()) setProfile(await loadProfile());
+    })();
+  }, []);
 
   useEffect(() => {
     const onHash = () => {
@@ -45,6 +108,7 @@ export default function App() {
       sessionRef.current?.abort();
       sessionRef.current = null;
       stopSpeaking();
+      releaseMic();
       setScreen('home');
       setRoute(getRoute());
     };
@@ -52,10 +116,10 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Step 1: spoken prompt on open. Browsers usually block speech until the first
-  // tap; if so, the greeting is spoken on that tap instead.
+  // Spoken prompt on open. Browsers usually block speech until the first tap;
+  // if so, the greeting is spoken on that tap instead.
   useEffect(() => {
-    if (route !== 'app') return;
+    if (route !== 'app' || screen !== 'home') return;
     speak(t(settings.lang, 'greet'), settings.lang, { mode: settings.voiceMode }).then((ok) => {
       if (ok) greetedAt.current = Date.now();
     });
@@ -65,14 +129,41 @@ export default function App() {
     document.documentElement.lang = LANGS[lang]?.bcp47 || 'en';
   }, [lang]);
 
+  // A family member's message: shown big and spoken aloud (after any session in progress).
+  const deliverMessage = useCallback(
+    (m) => {
+      setMessage(m);
+      speak(`${t(settings.lang, 'replyFrom', { name: m.by })}. ${m.text}`, settings.lang, { mode: settings.voiceMode });
+    },
+    [settings.lang, settings.voiceMode],
+  );
+  useEffect(() => {
+    if (!profile || !deviceToken()) return undefined;
+    return deviceApi.live({
+      reply: (m) => {
+        if (sessionRef.current) pendingMessages.current.push(m);
+        else deliverMessage(m);
+      },
+    });
+  }, [Boolean(profile), deliverMessage]);
+  const flushMessages = () => {
+    const m = pendingMessages.current.pop();
+    pendingMessages.current = [];
+    if (m) deliverMessage(m);
+  };
+
   const goHome = useCallback(() => {
     sessionRef.current?.abort();
     sessionRef.current = null;
     stopSpeaking();
     clearSpeechCache();
+    releaseMic();
+    setLevel(0);
     answerRef.current?.(null);
     answerRef.current = null;
+    choiceRef.current = null;
     setAsking(false);
+    setChoosing(false);
     // Discard everything from the session: transcript, verdict, alert status.
     setVerdict(null);
     setAlert(null);
@@ -81,45 +172,82 @@ export default function App() {
     setScreen('home');
   }, [settings.lang]);
 
-  const start = useCallback(
-    async (demo) => {
+  const makeIo = (ctl) => ({
+    signal: ctl.signal,
+    screen: setScreen,
+    show: (patch) => setUi((u) => ({ ...u, ...patch })),
+    activity: () => setUi((u) => ({ ...u, heardTick: u.heardTick + 1 })),
+    // Live voice level (0..1): drives the orb through a CSS variable, pulses the bars.
+    level: (v) => {
+      setLevel(v);
+      const now = performance.now();
+      if (v > 0.15 && now - lastPulse.current > 300) {
+        lastPulse.current = now;
+        setUi((u) => ({ ...u, heardTick: u.heardTick + 1 }));
+      }
+    },
+    say: async (text, code) => {
+      setLang(code);
+      // `speaking` lets the screen show the mic is NOT open yet, so nobody talks over the app.
+      setUi((u) => ({ ...u, speaking: true, caption: u.mode === 'result' ? u.caption : text }));
+      try {
+        await speak(text, code, { signal: ctl.signal, mode: settings.voiceMode });
+      } finally {
+        setUi((u) => ({ ...u, speaking: false }));
+      }
+    },
+    prefetch: (text, code) => prefetchSpeech(text, code, settings.voiceMode),
+    waitButton: () =>
+      new Promise((resolve) => {
+        answerRef.current = resolve;
+        setAsking(true);
+      }),
+    clearButton: () => {
+      answerRef.current = null;
+      setAsking(false);
+    },
+    waitChoice: () =>
+      new Promise((resolve) => {
+        choiceRef.current = resolve;
+        setChoosing(true);
+      }),
+    clearChoice: () => {
+      choiceRef.current = null;
+      setChoosing(false);
+    },
+    setVerdict,
+    setAlert,
+    greetedRecently: () => Date.now() - greetedAt.current < 60000,
+    home: goHome,
+    reportCheck: (body) => deviceApi.reportCheck(body),
+    // The family's recorded voice: from the household when paired.
+    hasTrustedVoice: profile ? async () => Boolean(profile.hasVoice) : undefined,
+    playTrustedVoice: profile
+      ? (signal) =>
+          new Promise((resolve) => {
+            const a = new Audio(deviceApi.voiceUrl());
+            const done = () => resolve();
+            a.onended = done;
+            a.onerror = done;
+            signal.addEventListener('abort', () => {
+              a.pause();
+              done();
+            });
+            a.play().catch(done);
+          })
+      : undefined,
+    checkedIn: () => setProfile((p) => (p ? { ...p, checkedInToday: true } : p)),
+  });
+
+  const run = useCallback(
+    async (job) => {
       if (sessionRef.current) return;
       const ctl = new AbortController();
       sessionRef.current = ctl;
       setUi(EMPTY_UI);
-      const io = {
-        signal: ctl.signal,
-        screen: setScreen,
-        show: (patch) => setUi((u) => ({ ...u, ...patch })),
-        activity: () => setUi((u) => ({ ...u, heardTick: u.heardTick + 1 })),
-        say: async (text, code) => {
-          setLang(code);
-          // `speaking` lets the screen show the mic is NOT open yet, so nobody talks over the app.
-          setUi((u) => ({ ...u, speaking: true, caption: u.mode === 'result' ? u.caption : text }));
-          try {
-            await speak(text, code, { signal: ctl.signal, mode: settings.voiceMode });
-          } finally {
-            setUi((u) => ({ ...u, speaking: false }));
-          }
-        },
-        prefetch: (text, code) => prefetchSpeech(text, code, settings.voiceMode),
-        waitButton: () =>
-          new Promise((resolve) => {
-            answerRef.current = resolve;
-            setAsking(true);
-          }),
-        clearButton: () => {
-          answerRef.current = null;
-          setAsking(false);
-        },
-        setVerdict,
-        setAlert,
-        greetedRecently: () => Date.now() - greetedAt.current < 60000,
-        home: goHome,
-      };
+      setMessage(null);
       try {
-        const demoCase = demo || DEMO_PARAM ? await loadDemoCase(demoIndex.current++, DEMO_PARAM === 'live') : null;
-        await runSession(io, { settings, demoCase });
+        await job(makeIo(ctl), ctl);
       } catch (err) {
         if (!ctl.signal.aborted) {
           console.error(err);
@@ -134,10 +262,28 @@ export default function App() {
         }
       } finally {
         if (sessionRef.current === ctl) sessionRef.current = null;
+        releaseMic(); // never leave the microphone (and its indicator) on after a session
+        setLevel(0);
+        setTimeout(flushMessages, 300);
       }
     },
-    [settings, goHome],
+    [settings, goHome, profile],
   );
+
+  const startCheck = (demo) =>
+    run(async (io) => {
+      const demoCase = demo || DEMO_PARAM ? await loadDemoCase(demoIndex.current++, DEMO_PARAM === 'live') : null;
+      await runSession(io, { settings, demoCase });
+    });
+
+  const startCheckin = () =>
+    run(async (io) => {
+      const outcome = await runCheckin(io, { lang: settings.lang, name: settings.contactName || '' });
+      if (!io.signal.aborted) {
+        if (outcome === 'done') loadProfile().then((p) => p && setProfile(p));
+        goHome();
+      }
+    });
 
   const onAnswer = useCallback((answer) => {
     const resolve = answerRef.current;
@@ -147,25 +293,110 @@ export default function App() {
     resolve?.(answer);
   }, []);
 
+  const onChoice = useCallback((choice) => {
+    const resolve = choiceRef.current;
+    choiceRef.current = null;
+    setChoosing(false);
+    stopSpeaking();
+    resolve?.(choice);
+  }, []);
+
   if (route === 'setup') {
     return (
       <Setup
-        settings={settings}
+        settings={localSettings}
         onSave={(s) => {
           saveSettings(s);
-          setSettings(s);
+          setLocalSettings(s);
           setLang(s.lang);
         }}
       />
     );
   }
 
+  const L = settings.lang;
+  const callHref = telHref(settings.phone);
+  const choices = choosing
+    ? [
+        { key: 'well', emoji: '😊', label: t(L, 'feelWell') },
+        { key: 'okay', emoji: '😐', label: t(L, 'feelOkay') },
+        { key: 'help', emoji: '🆘', label: t(L, 'feelHelp') },
+      ]
+    : null;
+
   return (
     <div className="app" dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
-      {screen === 'home' && <Home lang={settings.lang} onTap={() => start(false)} onLongPress={() => start(true)} />}
-      {screen === 'listening' && <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} />}
+      {screen === 'home' && (
+        <Home
+          lang={L}
+          profile={profile}
+          checkedIn={profile?.checkedInToday}
+          callHref={callHref}
+          onTap={() => startCheck(false)}
+          onLongPress={() => startCheck(true)}
+          onCheckin={startCheckin}
+          onStories={() => {
+            stopSpeaking();
+            setScreen('story');
+          }}
+          onConnect={() => setScreen('pair')}
+        />
+      )}
+      {(screen === 'listening' || screen === 'checkin') && (
+        <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} choices={choices} onChoice={onChoice} />
+      )}
       {screen === 'result' && (
-        <Result lang={lang} ui={ui} verdict={verdict} alert={alert} asking={asking} onAnswer={onAnswer} onHome={goHome} />
+        <Result
+          lang={lang}
+          ui={ui}
+          verdict={verdict}
+          alert={alert}
+          asking={asking}
+          onAnswer={onAnswer}
+          onHome={goHome}
+          emergencyCalls={health.emergencyCalls === true}
+        />
+      )}
+      {screen === 'story' && <Story lang={L} voiceMode={settings.voiceMode} onHome={goHome} />}
+      {(screen === 'pair' || screen === 'pair-expired') && (
+        <PairCode
+          status={screen === 'pair-expired' ? 'expired' : ''}
+          onHome={goHome}
+          onPaired={(p) => {
+            setProfile(p);
+            setScreen('paired');
+          }}
+        />
+      )}
+      {screen === 'pairing' && (
+        <main className="screen pair">
+          <div className="spinner" />
+          <p className="caption">Connecting…</p>
+        </main>
+      )}
+      {screen === 'paired' && profile && (
+        <main className="screen pair">
+          <div className="paired-check">✓</div>
+          <h1 className="pair-title">{t(profile.elderLang, 'protectedBy', { name: profile.family?.[0]?.name || '' })}</h1>
+          <button
+            type="button"
+            className="done-btn ready"
+            onClick={() => {
+              setLang(profile.elderLang);
+              setScreen('home');
+            }}
+          >
+            {t(profile.elderLang, 'home')}
+          </button>
+        </main>
+      )}
+
+      {message && (screen === 'home' || screen === 'result') && (
+        <button type="button" className="family-message" onClick={() => setMessage(null)}>
+          <span className="fm-from">{t(L, 'replyFrom', { name: message.by })}</span>
+          <span className="fm-text">{message.text}</span>
+          <span className="fm-ok">{t(L, 'home')}</span>
+        </button>
       )}
     </div>
   );

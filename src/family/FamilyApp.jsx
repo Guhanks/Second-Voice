@@ -1,0 +1,224 @@
+// Second Voice Family: the adult child's side of the product.
+// Routes: /family (home), /family/alerts, /family/alert/:id, /family/library,
+// /family/settings, /family/connect, /family/join?code=…
+import { useCallback, useEffect, useState } from 'react';
+import './family.css';
+import { familyApi, familyToken, setFamilyToken, signOut } from '../lib/familyApi.js';
+import { registerSW, setManifest } from '../lib/pwa.js';
+import { Icon, RISK } from './ui.jsx';
+import Onboarding from './Onboarding.jsx';
+import Join from './Join.jsx';
+import Home from './Home.jsx';
+import { AlertDetail, AlertsList } from './Alerts.jsx';
+import Settings from './Settings.jsx';
+import Library from './Library.jsx';
+import Connect from './Connect.jsx';
+
+const TABS = [
+  ['/family', 'home', 'Home'],
+  ['/family/alerts', 'bell', 'Alerts'],
+  ['/family/library', 'book', 'Scam guide'],
+  ['/family/settings', 'gear', 'Settings'],
+];
+
+export default function FamilyApp() {
+  const [path, setPath] = useState(window.location.pathname);
+  const [token, setToken] = useState(familyToken());
+  // First-time setup stays on screen through all its steps (connect phone, alerts),
+  // even though the sign-in token exists from the first step on.
+  const [onboarding, setOnboarding] = useState(!familyToken());
+  const [state, setState] = useState(null);
+  const [offline, setOffline] = useState(false);
+  const [health, setHealth] = useState({});
+  const [toast, setToast] = useState(null);
+
+  const nav = useCallback((to) => {
+    window.history.pushState(null, '', to);
+    setPath(new URL(to, window.location.origin).pathname);
+    window.scrollTo(0, 0);
+  }, []);
+
+  useEffect(() => {
+    setManifest('/family.webmanifest', '#f4f2ec');
+    document.title = 'Second Voice Family';
+    registerSW();
+    familyApi.health().then(setHealth).catch(() => {});
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', onPop);
+    // A tapped notification while the app is open
+    const onMsg = (e) => e.data?.type === 'open' && nav(new URL(e.data.url).pathname);
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      navigator.serviceWorker?.removeEventListener('message', onMsg);
+    };
+  }, [nav]);
+
+  const refresh = useCallback(async () => {
+    if (!familyToken()) return;
+    try {
+      setState(await familyApi.state());
+      setOffline(false);
+    } catch (err) {
+      if (err.status === 401) {
+        signOut();
+        setToken(null);
+        setOnboarding(true);
+        setState(null);
+      } else setOffline(true);
+    }
+  }, []);
+
+  // Live updates while the app is open, plus a slow poll as a safety net.
+  useEffect(() => {
+    if (!token) return undefined;
+    refresh();
+    const stop = familyApi.live({
+      alert: (a) => {
+        refresh();
+        setToast({ kind: a.risk, text: `${RISK[a.risk]?.label || 'Alert'}: ${a.summary || a.reason}`, to: `/family/alert/${a.id}` });
+      },
+      checkin: (c) => {
+        refresh();
+        if (c.needsHelp) setToast({ kind: 'scam', text: `Needs you: ${c.note || 'said they are not well'}`, to: '/family' });
+      },
+      missed: refresh,
+      reply: refresh,
+    });
+    const poll = setInterval(refresh, 30000);
+    return () => {
+      stop();
+      clearInterval(poll);
+    };
+  }, [token, refresh]);
+
+  const signedIn = (t) => {
+    setFamilyToken(t);
+    setToken(t);
+  };
+
+  if (path.startsWith('/family/join')) {
+    const code = new URLSearchParams(window.location.search).get('code') || '';
+    return (
+      <div className="fam">
+        <Join
+          code={code}
+          onJoined={(t) => {
+            signedIn(t);
+            setOnboarding(false); // invited members skip the parent setup
+            nav('/family');
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (!token || onboarding) {
+    return (
+      <div className="fam">
+        <Onboarding
+          onSignedIn={signedIn}
+          onDone={() => {
+            setOnboarding(false);
+            nav('/family');
+          }}
+          health={health}
+        />
+      </div>
+    );
+  }
+
+  if (!state) {
+    return (
+      <div className="fam">
+        <div className="f-page">
+          <div className="waiting" style={{ marginTop: 40 }}>
+            <span className="spin" /> {offline ? 'No connection. Retrying…' : 'Loading…'}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const newAlerts = state.alerts.filter((a) => a.status === 'new').length;
+  const alertMatch = path.match(/^\/family\/alert\/([\w-]+)/);
+  let screen;
+  if (alertMatch) screen = <AlertDetail id={alertMatch[1]} state={state} nav={nav} refresh={refresh} health={health} />;
+  else if (path.startsWith('/family/alerts')) screen = <AlertsList state={state} nav={nav} />;
+  else if (path.startsWith('/family/library')) screen = <Library />;
+  else if (path.startsWith('/family/settings'))
+    screen = (
+      <Settings
+        state={state}
+        nav={nav}
+        refresh={refresh}
+        onSignOut={() => {
+          signOut();
+          setToken(null);
+          setOnboarding(true);
+          setState(null);
+          nav('/family');
+        }}
+      />
+    );
+  else if (path.startsWith('/family/connect'))
+    screen = (
+      <div className="f-page narrow-bottom">
+        <div className="f-top">
+          <button type="button" className="icon-btn" onClick={() => nav('/family')} aria-label="Back">
+            <Icon name="back" />
+          </button>
+          <h1>Connect {state.household.elderName}’s phone</h1>
+        </div>
+        <Connect
+          elderName={state.household.elderName}
+          initialDevices={state.devices.length}
+          onPaired={() => {
+            refresh();
+            nav('/family');
+          }}
+        />
+      </div>
+    );
+  else screen = <Home state={state} nav={nav} refresh={refresh} offline={offline} />;
+
+  return (
+    <div className="fam">
+      {toast && (
+        <div className="toast">
+          <button
+            type="button"
+            className={`urgent ${toast.kind === 'scam' ? '' : 'amber'}`}
+            onClick={() => {
+              setToast(null);
+              nav(toast.to);
+            }}
+          >
+            <Icon name={toast.kind === 'scam' ? 'stop' : 'alert'} size={30} />
+            <span className="grow">
+              <strong>{state.household.elderName} needs a look</strong>
+              {toast.text}
+            </span>
+          </button>
+        </div>
+      )}
+      {screen}
+      {!alertMatch && !path.startsWith('/family/connect') && (
+        <nav className="f-nav" aria-label="Family app">
+          <div className="f-nav-inner">
+            {TABS.map(([to, icon, label]) => {
+              const on = to === '/family' ? path === '/family' || path === '/family/' : path.startsWith(to);
+              return (
+                <button key={to} type="button" className={on ? 'on' : ''} onClick={() => nav(to)} aria-current={on ? 'page' : undefined}>
+                  <Icon name={icon} />
+                  {label}
+                  {to === '/family/alerts' && newAlerts > 0 && <span className="count">{newAlerts}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+    </div>
+  );
+}

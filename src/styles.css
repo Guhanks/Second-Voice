@@ -196,6 +196,9 @@ button {
   display: grid;
   place-items: center;
   margin-top: 40px;
+  /* --level (0..1) is the live microphone level: the orb grows with the voice. */
+  transform: scale(calc(1 + var(--level, 0) * 0.22));
+  transition: transform 90ms linear;
 }
 .orb-ring {
   position: absolute;
@@ -649,4 +652,340 @@ button {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* ---------- Home: status, tiles (companion features) ---------- */
+.home {
+  justify-content: space-evenly;
+  gap: 20px;
+  padding-top: 64px;
+}
+.home .big-btn-wrap {
+  width: min(72vw, 44vh, 380px);
+}
+.brand .protected {
+  color: #b8f5cc;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.tiles {
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+.tile {
+  min-height: 112px;
+  border-radius: 24px;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 10px;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-decoration: none;
+  color: var(--fg);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.tile-icon {
+  width: 40px;
+  height: 40px;
+}
+.tile.checkin .tile-icon {
+  color: #ff8fa3;
+}
+.tile.done {
+  background: linear-gradient(180deg, #1f6f45, #155433);
+  color: #d8ffe6;
+}
+.tile.call {
+  background: linear-gradient(180deg, #2fd16b, #1fa857);
+  color: #03200d;
+}
+.tile.stories .tile-icon {
+  color: var(--accent);
+}
+.connect-link {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  text-decoration: underline;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+/* ---------- Check-in choices ---------- */
+.choices {
+  width: 100%;
+  display: grid;
+  gap: 12px;
+}
+.choice {
+  min-height: 84px;
+  border-radius: 22px;
+  border: 0;
+  font-size: 30px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.35);
+}
+.choice.well {
+  background: linear-gradient(180deg, #4be283, var(--yes));
+  color: #03200d;
+}
+.choice.okay {
+  background: linear-gradient(180deg, #ffe08a, var(--accent));
+  color: #1a1200;
+}
+.choice.help {
+  background: linear-gradient(180deg, #f25b5e, #c1121f);
+  color: #fff;
+}
+
+/* ---------- 1930 helpline (disabled while testing) ---------- */
+.helpline-btn {
+  width: 100%;
+  min-height: 84px;
+  border-radius: 22px;
+  border: 2px solid rgba(229, 56, 59, 0.6);
+  background: rgba(229, 56, 59, 0.12);
+  color: #ffd6d7;
+  font-size: 24px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.helpline-btn small {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.helpline-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---------- Story time ---------- */
+.story {
+  justify-content: flex-start;
+  padding-top: 96px;
+  gap: 18px;
+}
+.story-loading {
+  display: grid;
+  place-items: center;
+  gap: 16px;
+  margin-top: 12vh;
+}
+.story-book {
+  width: 110px;
+  height: 110px;
+  color: var(--accent);
+  animation: breathe 1.8s ease-in-out infinite;
+}
+.story-kicker {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 22px;
+}
+.story-title {
+  margin: 0;
+  font-size: 38px;
+  line-height: 1.2;
+}
+.story-progress {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+}
+.story-progress span {
+  flex: 1;
+  height: 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.story-progress span.done {
+  background: rgba(255, 200, 61, 0.55);
+}
+.story-progress span.now {
+  background: var(--accent);
+}
+.story-card {
+  border-inline-start: 8px solid var(--accent);
+  min-height: 34vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.story-card.tip {
+  border-inline-start-color: var(--yes);
+  background: linear-gradient(180deg, #17402b, #12301f);
+}
+.tip-label {
+  margin: 0 0 8px;
+  color: #b8f5cc;
+  font-weight: 800;
+}
+.story-text {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.55;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  animation: fade-in 0.5s ease;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.story-controls {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  justify-content: center;
+}
+.story-play {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 6px solid rgba(255, 255, 255, 0.9);
+  background: radial-gradient(circle at 35% 30%, #ffe08a, var(--accent) 45%, var(--accent-deep));
+  color: #1a1200;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+.story-play svg {
+  width: 52px;
+  height: 52px;
+}
+.story-next {
+  min-height: 84px;
+  padding: 0 22px;
+  border-radius: 42px;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  background: transparent;
+  color: var(--fg);
+  font-size: 24px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------- Pairing ---------- */
+.pair {
+  gap: 18px;
+}
+.pair-shield {
+  width: 90px;
+  height: 90px;
+  color: var(--accent);
+}
+.pair-title {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.2;
+}
+.pair-help {
+  margin: 0;
+  color: var(--muted);
+  max-width: 24ch;
+}
+.pair-form {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+}
+.pair-input {
+  font: inherit;
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  text-align: center;
+  text-transform: uppercase;
+  padding: 16px;
+  border-radius: 20px;
+  border: 3px solid var(--accent);
+  background: #0d1426;
+  color: var(--fg);
+}
+.pair-error {
+  color: #ffb3b5;
+  margin: 0;
+}
+.paired-check {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 80px;
+  background: radial-gradient(circle at 35% 30%, #4be283, #1fa857);
+  color: #03200d;
+  animation: pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+/* ---------- A family member's message ---------- */
+.family-message {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: min(94vw, 560px);
+  z-index: 30;
+  border: 0;
+  border-radius: 28px;
+  padding: 22px 20px;
+  background: linear-gradient(180deg, #ffffff, #eef2ff);
+  color: #0b1530;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  animation: pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+  cursor: pointer;
+}
+.fm-from {
+  font-size: 20px;
+  font-weight: 800;
+  color: #1f6f45;
+}
+.fm-text {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.fm-ok {
+  justify-self: center;
+  margin-top: 6px;
+  padding: 10px 28px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #1a1200;
+  font-weight: 800;
+  font-size: 22px;
 }
