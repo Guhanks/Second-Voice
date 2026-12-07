@@ -8,7 +8,7 @@
 const FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export const models = () => [...new Set([process.env.GEMINI_MODEL, ...FALLBACK_MODELS].filter(Boolean))];
 
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+export const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const RETRYABLE = new Set([
   'upstream_unreachable',
@@ -22,7 +22,7 @@ const RETRYABLE = new Set([
 
 // Victims describe threats, drugs and arrests; don't let default filters block
 // the very descriptions we need to judge. Only clearly high-harm output is blocked.
-const SAFETY = [
+export const SAFETY = [
   'HARM_CATEGORY_HARASSMENT',
   'HARM_CATEGORY_HATE_SPEECH',
   'HARM_CATEGORY_SEXUALLY_EXPLICIT',

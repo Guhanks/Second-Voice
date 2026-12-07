@@ -9,11 +9,16 @@ import Result from './screens/Result.jsx';
 import Setup from './screens/Setup.jsx';
 import Story from './screens/Story.jsx';
 import PairCode from './screens/PairCode.jsx';
+import History from './screens/History.jsx';
+import Guide from './screens/Guide.jsx';
+import Wizard from './screens/Wizard.jsx';
+import TabBar from './screens/TabBar.jsx';
+import { fetchNewReplies, markHeard, playReply } from './lib/replies.js';
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { runSession } from './lib/session.js';
 import { runCheckin } from './lib/checkinFlow.js';
 import { clearSpeechCache, prefetchSpeech, speak, stopSpeaking } from './lib/tts.js';
-import { LANGS } from './lib/languages.js';
+import { LANGS, detectLanguage } from './lib/languages.js';
 import { t } from './lib/i18n.js';
 import { loadDemoCase } from './lib/demo.js';
 import { releaseMic } from './lib/recorder.js';
@@ -34,9 +39,24 @@ const EMPTY_UI = {
   speaking: false,
   playingVoice: false,
   finished: false,
+  waitingReply: false,
+  familyReply: null,
 };
 
-const getRoute = () => (window.location.hash === '#setup' ? 'setup' : 'app');
+const WIZARD_KEY = 'second-voice.setupDone';
+const wizardDone = () => {
+  try {
+    return localStorage.getItem(WIZARD_KEY) === '1';
+  } catch {
+    return true; // storage blocked: never trap anyone in the wizard
+  }
+};
+const ROUTES = { '#setup': 'setup', '#history': 'history', '#guide': 'guide', '#welcome': 'wizard' };
+
+// First launch opens the setup wizard, except: demo links (judges land on the
+// button), and phones connected through the Family app (the family already set it up).
+const getRoute = () =>
+  ROUTES[window.location.hash] || (!wizardDone() && !DEMO_PARAM && !PAIR_PARAM && !deviceToken() ? 'wizard' : 'app');
 
 /** Settings as the session needs them: the household's, when this phone is paired. */
 function effectiveSettings(local, profile) {
@@ -67,6 +87,8 @@ export default function App() {
   const [choosing, setChoosing] = useState(false);
   const [message, setMessage] = useState(null); // a family member's message on screen
   const [health, setHealth] = useState({});
+  const [reply, setReply] = useState(null); // unplayed Telegram reply (unpaired phones), shown on Home
+  const [playingReply, setPlayingReply] = useState(false);
 
   const sessionRef = useRef(null);
   const answerRef = useRef(null);
@@ -115,6 +137,37 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // Optional Telegram channel (phones not paired with the Family app): offer the
+  // family's voice/text reply on the home screen.
+  useEffect(() => {
+    if (route !== 'app' || screen !== 'home' || profile || !health.telegram) return undefined;
+    const ctl = new AbortController();
+    const check = () => fetchNewReplies(settings, { signal: ctl.signal }).then((list) => setReply(list[0] || null));
+    check();
+    const id = setInterval(check, 20000);
+    return () => {
+      clearInterval(id);
+      ctl.abort();
+    };
+  }, [route, screen, Boolean(profile), health.telegram, settings.chatId]);
+
+  const playFamilyReply = useCallback(async () => {
+    if (!reply || playingReply) return;
+    setPlayingReply(true);
+    try {
+      await speak(t(settings.lang, 'replyFrom', { name: reply.from }), settings.lang, { mode: settings.voiceMode });
+      if (reply.kind === 'voice') await playReply(settings, reply);
+      else {
+        markHeard(reply.id);
+        await speak(reply.text, detectLanguage(reply.text, settings.lang), { mode: settings.voiceMode });
+      }
+    } finally {
+      setPlayingReply(false);
+      const rest = await fetchNewReplies(settings);
+      setReply(rest[0] || null);
+    }
+  }, [reply, playingReply, settings]);
 
   // Spoken prompt on open. Browsers usually block speech until the first tap;
   // if so, the greeting is spoken on that tap instead.
@@ -219,6 +272,8 @@ export default function App() {
     setAlert,
     greetedRecently: () => Date.now() - greetedAt.current < 60000,
     home: goHome,
+    paired: Boolean(profile),
+    telegramOn: health.telegram === true,
     reportCheck: (body) => deviceApi.reportCheck(body),
     // The family's recorded voice: from the household when paired.
     hasTrustedVoice: profile ? async () => Boolean(profile.hasVoice) : undefined,
@@ -301,16 +356,40 @@ export default function App() {
     resolve?.(choice);
   }, []);
 
-  if (route === 'setup') {
+  // Settings stored on this phone (used when it isn't paired with the Family app).
+  const save = (s) => {
+    const ok = saveSettings(s);
+    setLocalSettings(s);
+    setLang(s.lang);
+    return ok;
+  };
+
+  if (route === 'wizard') {
     return (
-      <Setup
+      <Wizard
         settings={localSettings}
-        onSave={(s) => {
-          saveSettings(s);
-          setLocalSettings(s);
-          setLang(s.lang);
+        onSave={save}
+        onFinish={() => {
+          try {
+            localStorage.setItem(WIZARD_KEY, '1');
+          } catch {
+            /* ignore */
+          }
+          if (window.location.hash) window.location.hash = '';
+          else setRoute('app');
         }}
       />
+    );
+  }
+
+  if (route !== 'app') {
+    return (
+      <div className="app with-tabs">
+        {route === 'setup' && <Setup settings={localSettings} onSave={save} onRunWizard={() => (window.location.hash = '#welcome')} />}
+        {route === 'history' && <History />}
+        {route === 'guide' && <Guide settings={settings} />}
+        <TabBar route={route} />
+      </div>
     );
   }
 
@@ -325,7 +404,7 @@ export default function App() {
     : null;
 
   return (
-    <div className="app" dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
+    <div className={`app ${screen === 'home' ? 'with-tabs' : ''}`} dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
       {screen === 'home' && (
         <Home
           lang={L}
@@ -340,8 +419,12 @@ export default function App() {
             setScreen('story');
           }}
           onConnect={() => setScreen('pair')}
+          reply={reply}
+          onPlayReply={playFamilyReply}
+          playingReply={playingReply}
         />
       )}
+      {screen === 'home' && <TabBar route="app" />}
       {(screen === 'listening' || screen === 'checkin') && (
         <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} choices={choices} onChoice={onChoice} />
       )}
@@ -355,6 +438,7 @@ export default function App() {
           onAnswer={onAnswer}
           onHome={goHome}
           emergencyCalls={health.emergencyCalls === true}
+          settings={settings}
         />
       )}
       {screen === 'story' && <Story lang={L} voiceMode={settings.voiceMode} onHome={goHome} />}

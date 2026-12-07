@@ -28,6 +28,8 @@ import {
 } from './api.js';
 import { record, recorderSupported, releaseMic } from './recorder.js';
 import { loadVoice, playVoice } from './voiceStore.js';
+import { addCheck, updateCheck } from './history.js';
+import { markAlertSent, markHeard, playReply, waitForReply } from './replies.js';
 
 /** Should this attempt use recorded audio + Gemini? (Re-checked every attempt.) */
 async function useCloudSpeech() {
@@ -193,6 +195,7 @@ export async function runSession(io, { settings, demoCase }) {
       latencyMs: checkStarted ? Math.round(performance.now() - checkStarted) : undefined,
     });
   io.setVerdict(verdict);
+  const checkId = addCheck(verdict, { lang, demo: !!demoCase }); // this phone's own history
   io.screen('result');
   io.show({ mode: 'result', caption: '' });
   // While the verdict is being spoken, fetch the next phrases so they play without a gap.
@@ -203,6 +206,7 @@ export async function runSession(io, { settings, demoCase }) {
   if (signal.aborted) return;
 
   // 3. Family alert, only on spoken (or tapped) consent -----------------------
+  let heardFamily = false;
   if (name && verdict.risk !== 'safe') {
     const answer = await askYesNo(io, lang, t(lang, 'askTell', { name }));
     if (signal.aborted) return;
@@ -214,7 +218,12 @@ export async function runSession(io, { settings, demoCase }) {
       const notSent = t(lang, 'notSent', { name });
       if (res.ok) {
         io.setAlert({ status: 'sent', message: sent });
+        updateCheck(checkId, { alerted: true });
+        markAlertSent();
         await say(sent);
+        // Paired phones get family replies live from the Family app (App.jsx).
+        // Unpaired phones using the optional Telegram bot wait here for a voice/text reply.
+        if (!demoCase && !io.paired) heardFamily = await awaitFamilyReply(io, settings, lang, name);
       } else if (demoCase && res.error === 'not_configured') {
         io.setAlert({ status: 'demo', text: res.text, message: sent });
         await say(sent);
@@ -229,7 +238,8 @@ export async function runSession(io, { settings, demoCase }) {
   // 4. Trusted Voice ------------------------------------------------------------
   // Recorded by the family in their app (paired phone), or in Setup on this phone.
   const hasVoice = io.hasTrustedVoice ? await io.hasTrustedVoice() : !!(await loadVoice());
-  if (verdict.risk === 'scam' && settings.contactName?.trim() && hasVoice) {
+  // Skipped when the family already answered live: their fresh voice beats the recording.
+  if (!heardFamily && verdict.risk === 'scam' && settings.contactName?.trim() && hasVoice) {
     const answer = await askYesNo(io, lang, t(lang, 'askVoice', { name: settings.contactName.trim() }));
     if (answer === 'yes' && !signal.aborted) {
       io.show({ playingVoice: true });
@@ -242,6 +252,32 @@ export async function runSession(io, { settings, demoCase }) {
   io.show({ caption: '' });
   await say(t(lang, 'done'));
   io.show({ finished: true });
+}
+
+/**
+ * After an alert (Telegram channel): wait up to a minute for the family's reply and play it.
+ * Pressing "Done" ends the wait (the session is aborted); a reply that arrives
+ * later is offered on the home screen instead.
+ * @returns {Promise<boolean>} true if a reply was played
+ */
+async function awaitFamilyReply(io, settings, lang, name) {
+  if (!io.telegramOn) return false; // no Telegram bot on the server: nothing to wait for
+  io.show({ caption: t(lang, 'waitReply', { name }), waitingReply: true });
+  const reply = await waitForReply(settings, { signal: io.signal, timeoutMs: 60000 });
+  io.show({ caption: '', waitingReply: false });
+  if (!reply || io.signal.aborted) return false;
+  await io.say(t(lang, 'replyFrom', { name: reply.from || name }), lang);
+  if (io.signal.aborted) return false;
+  io.show({ familyReply: reply });
+  if (reply.kind === 'voice') {
+    io.show({ playingVoice: true });
+    await playReply(settings, reply, io.signal);
+    io.show({ playingVoice: false });
+  } else {
+    markHeard(reply.id);
+    await io.say(reply.text, detectLanguage(reply.text, lang));
+  }
+  return true;
 }
 
 /**

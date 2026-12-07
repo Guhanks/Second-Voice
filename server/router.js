@@ -11,6 +11,8 @@ import { analyze } from './analyze.js';
 import { alert as telegramAlert } from './alert.js';
 import { tts } from './tts.js';
 import { listen, MAX_AUDIO_BYTES } from './listen.js';
+import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
+import { replies, replyAudio } from './replies.js';
 import { purgeOld } from './db.js';
 import {
   HttpError,
@@ -133,6 +135,11 @@ const routes = [
   R('POST', '/api/analyze', ({ body }) => analyze(body), { limit: 'ai' }),
   R('POST', '/api/listen', ({ raw, query }) => listen({ audio: raw, params: query }), { raw: MAX_AUDIO_BYTES, limit: 'ai' }),
   R('POST', '/api/tts', ({ body }) => tts(body), { limit: 'ai' }),
+  // Speech-to-text only (base64 audio in JSON), for clients that want a transcript first.
+  R('POST', '/api/transcribe', ({ body }) => transcribe(body), { limit: 'ai', jsonLimit: MAX_AUDIO_B64 + 64 * 1024 }),
+  // Optional Telegram channel: family voice/text replies to the bot, played on the elder's phone.
+  R('GET', '/api/replies', ({ query }) => replies(query)),
+  R('GET', '/api/reply-audio', ({ query }) => replyAudio(query)),
   R('POST', '/api/alert', sendAlert, { auth: 'device?' }),
   R('GET', '/api/impact', () => impactStats()),
   R('GET', '/api/stories/next', ({ query }) => nextStory({ lang: query.get('lang'), after: query.get('after') }), { limit: 'ai' }),
@@ -274,7 +281,7 @@ export async function serveApi(req, res, url) {
     ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '?').split(',')[0].trim(),
   };
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    const buf = await readBody(req, route?.raw || MAX_JSON_BYTES);
+    const buf = await readBody(req, route?.raw || route?.jsonLimit || MAX_JSON_BYTES);
     if (route?.raw) ctx.raw = buf;
     else {
       try {

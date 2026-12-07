@@ -21,6 +21,7 @@ export function buildAlertText({ elderName, risk, scamType, reason, summary, tra
     `Time: ${when} IST`,
     '',
     'Please call them now.',
+    `🎙 Or reply to this chat with a voice message: Second Voice will play it to ${elderName?.trim() || 'them'} on their phone.`,
   ];
   return lines.filter((l) => l !== null).join('\n');
 }

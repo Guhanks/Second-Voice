@@ -6,7 +6,21 @@ const LONG_PRESS_MS = 1500;
 
 // Home: the big button is still the one thing to press. Below it, three large
 // tiles for everyday use: today's check-in, call family, stories.
-export default function Home({ lang, onTap, onLongPress, profile, checkedIn, onCheckin, onStories, callHref, onConnect }) {
+// `reply`: an unplayed Telegram reply from the family (unpaired phones), shown as a banner.
+export default function Home({
+  lang,
+  onTap,
+  onLongPress,
+  profile,
+  checkedIn,
+  onCheckin,
+  onStories,
+  callHref,
+  onConnect,
+  reply,
+  onPlayReply,
+  playingReply,
+}) {
   const timer = useRef(null);
   const longFired = useRef(false);
   const family = profile?.family?.[0]?.name;
@@ -30,6 +44,16 @@ export default function Home({ lang, onTap, onLongPress, profile, checkedIn, onC
         <ShieldIcon className="brand-icon" />
         {family ? <span className="protected">{t(lang, 'protectedBy', { name: family })}</span> : 'Second Voice'}
       </div>
+
+      {reply && (
+        <button type="button" className="reply-banner" onClick={onPlayReply} disabled={playingReply}>
+          <HeartIcon className={`icon ${playingReply ? 'heartbeat' : ''}`} />
+          <span>{t(lang, 'newMessage', { name: reply.from })}</span>
+          <span className="reply-play" aria-hidden="true">
+            {playingReply ? '…' : '▶'}
+          </span>
+        </button>
+      )}
 
       <div className="big-btn-wrap">
         <span className="halo halo-1" aria-hidden="true" />

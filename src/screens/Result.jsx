@@ -9,8 +9,11 @@ const VERDICT_ICON = { scam: StopIcon, suspicious: AlertIcon, safe: ShieldIcon }
 
 // Result: verdict in one word, the spoken reply in very large text,
 // then the consent question and alert status.
-export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome, emergencyCalls = false }) {
+export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome, emergencyCalls = false, settings }) {
   if (!verdict) return null;
+  const phone = (settings?.phone || '').replace(/\D/g, '');
+  const callHref = phone ? `tel:+${phone.length === 10 ? `91${phone}` : phone}` : null;
+  const contact = settings?.contactName?.trim();
   const Icon = VERDICT_ICON[verdict.risk] || AlertIcon;
   return (
     <main className={`screen result risk-${verdict.risk}`}>
@@ -25,7 +28,7 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </p>
       </section>
 
-      {ui.caption && (
+      {ui.caption && !ui.waitingReply && (
         <section className="card ask-card">
           <p className="caption question">{ui.caption}</p>
           {asking && <YesNo lang={lang} onAnswer={onAnswer} />}
@@ -75,10 +78,29 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </section>
       )}
 
+      {ui.waitingReply && (
+        <section className="card alert-card waiting" aria-live="polite">
+          <HeartIcon className="alert-icon heartbeat" />
+          <span>{ui.caption}</span>
+        </section>
+      )}
+      {ui.familyReply?.kind === 'text' && (
+        <section className="card alert-card status ok">
+          <p className="family-text">
+            <b>{ui.familyReply.from}:</b> “{ui.familyReply.text}”
+          </p>
+        </section>
+      )}
       {ui.playingVoice && (
         <section className="card alert-card status ok" aria-live="polite">
           <HeartIcon className="alert-icon heartbeat" />
         </section>
+      )}
+
+      {verdict.risk !== 'safe' && !asking && callHref && (
+        <a className="action-btn primary" href={callHref}>
+          📞 {t(lang, 'callName', { name: contact || '' })}
+        </a>
       )}
 
       {verdict.risk === 'scam' && !asking && (

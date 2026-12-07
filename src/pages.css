@@ -1,0 +1,545 @@
+/* The family side of Second Voice: tab bar, History, Guide, Settings, setup wizard,
+   plus the emergency actions and family-reply banner on the elder's screens.
+   Same tokens as styles.css; slightly smaller type, since the family reads these. */
+
+/* ---------- Tab bar ---------- */
+:where(.app).with-tabs {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+:where(.app).with-tabs .screen {
+  min-height: calc(100dvh - 76px - env(safe-area-inset-bottom));
+}
+:where(.app) .tabbar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: calc(76px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: rgba(10, 15, 28, 0.94);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--border);
+}
+:where(.app) .tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 650;
+}
+:where(.app) .tab-icon {
+  width: 26px;
+  height: 26px;
+}
+:where(.app) .tab.on {
+  color: var(--accent);
+}
+:where(.app) .tab.on .tab-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 200, 61, 0.45));
+}
+
+/* ---------- Shared page layout ---------- */
+:where(.app) .page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px var(--gutter) 40px;
+  font-size: 19px;
+}
+:where(.app) .page h1 {
+  font-size: 32px;
+  margin: 0 0 6px;
+  line-height: 1.15;
+}
+:where(.app) .page h2 {
+  font-size: 22px;
+  margin: 0 0 6px;
+}
+:where(.app) .page > section,
+:where(.app) .page > form {
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 18px 20px 22px;
+  margin-top: 18px;
+}
+:where(.app) .setup form h2 {
+  margin-top: 22px;
+}
+:where(.app) .setup form h2:first-child {
+  margin-top: 4px;
+}
+:where(.app) .page button.secondary {
+  background: transparent;
+  color: var(--fg);
+  border: 2px solid #33405f;
+}
+:where(.app) .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+:where(.app) .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* ---------- History ---------- */
+:where(.app) .stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 18px;
+}
+@media (min-width: 560px) {
+  :where(.app) .stat-tiles {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+:where(.app) .stat-tile {
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+:where(.app) .stat-tile-value {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+:where(.app) .stat-tile-label {
+  font-size: 15px;
+  color: var(--muted);
+}
+:where(.app) .stat-tile.tone-scam .stat-tile-value {
+  color: #ff8a8c;
+}
+:where(.app) .page > section.empty {
+  text-align: center;
+}
+:where(.app) .empty-icon {
+  width: 56px;
+  height: 56px;
+  color: var(--accent);
+  margin-top: 8px;
+}
+
+/* Horizontal bars: one series, one hue, value labelled at the bar end. */
+:where(.app) .hbars {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 10px;
+}
+:where(.app) .hbars li {
+  display: grid;
+  grid-template-columns: minmax(110px, 38%) 1fr 2.2em;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+:where(.app) .hbars li:hover .hbar-fill {
+  filter: brightness(1.15);
+}
+:where(.app) .hbar-track {
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+:where(.app) .hbar-fill {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+:where(.app) .hbar-value {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+:where(.app) .list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+:where(.app) .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:where(.app) .chip {
+  font-size: 15px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #33405f;
+  background: transparent;
+  color: var(--muted);
+}
+:where(.app) .chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1200;
+  font-weight: 700;
+}
+:where(.app) .checks {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 12px;
+}
+:where(.app) .check {
+  border: 1px solid var(--border);
+  border-inline-start: 6px solid var(--sus-1);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+:where(.app) .check.risk-scam {
+  border-inline-start-color: var(--scam-2);
+}
+:where(.app) .check.risk-safe {
+  border-inline-start-color: var(--safe-2);
+}
+:where(.app) .check-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+:where(.app) .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 3px 12px;
+  border-radius: 999px;
+  color: #111;
+  background: var(--sus-2);
+}
+:where(.app) .pill.risk-scam {
+  background: var(--scam-2);
+  color: #fff;
+}
+:where(.app) .pill.risk-safe {
+  background: var(--safe-2);
+}
+:where(.app) .check-type {
+  margin-top: 8px;
+  font-weight: 700;
+}
+:where(.app) .check-summary {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+:where(.app) .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+:where(.app) .tags:empty {
+  display: none;
+}
+:where(.app) .tag {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid #33405f;
+  color: var(--muted);
+}
+:where(.app) .tag.ok {
+  border-color: var(--safe-1);
+  color: var(--safe-2);
+}
+
+/* ---------- Guide ---------- */
+:where(.app) .rules ol {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 10px;
+}
+:where(.app) .rules li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+:where(.app) .rule-icon {
+  font-size: 24px;
+  line-height: 1.2;
+}
+:where(.app) .scams {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+:where(.app) .scam {
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+:where(.app) .scam.open {
+  border-color: rgba(255, 200, 61, 0.45);
+}
+:where(.app) .scam-head {
+  display: flex;
+  align-items: stretch;
+}
+:where(.app) .scam-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: transparent;
+  border: 0;
+  color: var(--fg);
+  text-align: start;
+  font-size: 19px;
+  font-weight: 700;
+}
+:where(.app) .scam-icon {
+  font-size: 28px;
+}
+:where(.app) .scam-title {
+  flex: 1;
+}
+:where(.app) .chev {
+  font-size: 26px;
+  color: var(--muted);
+}
+:where(.app) .speak-btn {
+  width: 64px;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font-size: 22px;
+}
+:where(.app) .speak-btn.on {
+  background: var(--accent);
+  color: #1a1200;
+}
+:where(.app) .scam-body {
+  padding: 0 18px 16px;
+  font-size: 17px;
+}
+:where(.app) .scam-body p {
+  margin: 0;
+}
+:where(.app) .scam-body h3 {
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin: 14px 0 4px;
+}
+:where(.app) .scam-body ul {
+  margin: 0;
+  padding-inline-start: 22px;
+}
+:where(.app) .scam-body ul.do li::marker {
+  color: var(--safe-2);
+}
+
+/* ---------- Action buttons (Result and Guide) ---------- */
+:where(.app) .actions {
+  width: 100%;
+  display: grid;
+  gap: 12px;
+}
+:where(.app) .action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  border: 2px solid #33405f;
+  color: var(--fg);
+  background: var(--surface);
+  text-decoration: none;
+  font-weight: 750;
+  font-size: 20px;
+}
+:where(.app) .action-btn.primary {
+  background: var(--yes);
+  border-color: var(--yes);
+  color: #04210f;
+}
+/* Shows a number without dialing it (HELPLINE.canDial = false). */
+:where(.app) .action-btn.info {
+  cursor: default;
+  border-style: dashed;
+}
+:where(.app) .helpline .row .action-btn {
+  flex: 1 1 220px;
+}
+:where(.app) .alert-card.waiting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: center;
+  font-size: 22px;
+}
+:where(.app) .family-text {
+  margin: 0;
+  font-size: 24px;
+}
+
+/* ---------- Family reply banner (Home) ---------- */
+:where(.app) .reply-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  border: 2px solid var(--yes);
+  background: rgba(47, 209, 107, 0.12);
+  color: var(--fg);
+  font-weight: 750;
+  font-size: 22px;
+  text-align: start;
+  margin-top: 56px;
+}
+:where(.app) .reply-banner .icon {
+  width: 30px;
+  height: 30px;
+  color: var(--yes);
+  flex: none;
+}
+:where(.app) .reply-banner span:nth-child(2) {
+  flex: 1;
+}
+:where(.app) .reply-play {
+  font-size: 26px;
+  color: var(--yes);
+}
+
+/* ---------- Setup wizard ---------- */
+:where(.app) .wizard {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+:where(.app) .steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 18px;
+  display: flex;
+  gap: 8px;
+}
+:where(.app) .steps li {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #33405f;
+}
+:where(.app) .steps li.done {
+  background: var(--accent-deep);
+}
+:where(.app) .steps li.now {
+  background: var(--accent);
+}
+:where(.app) .wizard > .wiz-card {
+  margin-top: 0;
+}
+:where(.app) .wiz-hero {
+  width: 72px;
+  height: 72px;
+  color: var(--accent);
+  display: block;
+  margin: 8px 0 14px;
+}
+:where(.app) .wiz-hero.ok {
+  color: var(--safe-2);
+}
+:where(.app) .lang-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+:where(.app) .lang-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 2px solid #33405f;
+  background: #0d1426;
+  color: var(--fg);
+  text-align: start;
+}
+:where(.app) .lang-tile.on {
+  border-color: var(--accent);
+  background: rgba(255, 200, 61, 0.12);
+}
+:where(.app) .lang-native {
+  font-size: 22px;
+  font-weight: 750;
+}
+:where(.app) .lang-name {
+  font-size: 14px;
+  color: var(--muted);
+}
+:where(.app) .howto {
+  padding-inline-start: 24px;
+  margin: 8px 0 0;
+}
+:where(.app) .summary {
+  padding-inline-start: 22px;
+}
+:where(.app) .wiz-nav {
+  display: flex;
+  gap: 12px;
+  margin-top: auto; /* buttons sit at the bottom of the screen */
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, var(--bg) 30%);
+}
+:where(.app) .wiz-nav button {
+  flex: 1;
+  min-height: 60px;
+  border-radius: 16px;
+  font-weight: 800;
+  font-size: 20px;
+  border: 2px solid #33405f;
+  background: transparent;
+  color: var(--fg);
+}
+:where(.app) .wiz-nav button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1200;
+}
