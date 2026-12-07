@@ -989,3 +989,8 @@ button {
   font-weight: 800;
   font-size: 22px;
 }
+
+/* Text size chosen by the family (Family app → Settings): scales the whole elder app. */
+.app {
+  zoom: var(--text-scale, 1);
+}

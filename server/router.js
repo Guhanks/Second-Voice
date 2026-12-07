@@ -43,6 +43,7 @@ import { notify, subscribe, unsubscribe, vapidKeys } from './push.js';
 import { listenTo, publish } from './live.js';
 import { notifyMissedCheckins, recordCheckin } from './checkin.js';
 import { nextStory } from './stories.js';
+import { createDemoHousehold } from './demo.js';
 import { buildReport } from './report.js';
 import { buildAlertText } from '../src/lib/alertText.js';
 
@@ -152,6 +153,7 @@ const routes = [
     return { status: 201, body: out };
   }, { limit: 'signup' }),
   R('POST', '/api/family/join', ({ body }) => joinInvite(body), { limit: 'signup' }),
+  R('POST', '/api/family/demo', () => ({ status: 201, body: createDemoHousehold() }), { limit: 'signup' }),
   R('GET', '/api/family/state', ({ member }) => familyState(member), { auth: 'member' }),
   R('PATCH', '/api/family/household', ({ member, body }) => updateHousehold(member, body), { auth: 'member' }),
   R('POST', '/api/family/pair-code', ({ member }) => createPairCode(member), { auth: 'member' }),

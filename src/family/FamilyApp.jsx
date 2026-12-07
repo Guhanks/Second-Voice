@@ -180,7 +180,22 @@ export default function FamilyApp() {
         />
       </div>
     );
-  else screen = <Home state={state} nav={nav} refresh={refresh} offline={offline} />;
+  else
+    screen = (
+      <Home
+        state={state}
+        nav={nav}
+        refresh={refresh}
+        offline={offline}
+        onLeaveDemo={() => {
+          signOut();
+          setToken(null);
+          setOnboarding(true);
+          setState(null);
+          nav('/family');
+        }}
+      />
+    );
 
   return (
     <div className="fam">

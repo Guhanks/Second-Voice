@@ -204,6 +204,19 @@ check('nothing is "missed" before 11:00', await notifyMissedCheckins(istDayStart
 check('check-in time can be changed', (await api('PATCH', '/api/family/household', { token: fam, body: { checkinBy: '09:30' } })).status, 200);
 check('bad check-in time rejected', (await api('PATCH', '/api/family/household', { token: fam, body: { checkinBy: '25:99' } })).status, 400);
 
+// demo family: a full household for judges, never counted in the public impact numbers
+const before = (await api('GET', '/api/impact')).body;
+const demo = await api('POST', '/api/family/demo', { body: {} });
+check('demo family created', demo.status, 201);
+const ds = (await api('GET', '/api/family/state', { token: demo.body.token })).body;
+check('demo has a fresh scam alert in Tamil', `${ds.alerts[0].risk}/${ds.alerts[0].status}/${/[஀-௿]/.test(ds.alerts[0].transcript)}`, 'scam/new/true');
+check('demo has a week of check-ins and a connected phone', `${ds.checkins.length}/${ds.devices.length}/${ds.members.length}`, '7/1/2');
+check('demo is marked as demo', ds.me.demo, true);
+const after = (await api('GET', '/api/impact')).body;
+check('demo does not inflate impact numbers', `${after.households}/${after.checks}/${after.alertsSent}`, `${before.households}/${before.checks}/${before.alertsSent}`);
+check('text size can be set for the elder phone', (await api('PATCH', '/api/family/household', { token: fam, body: { textScale: 1.3 } })).status, 200);
+check('elder phone gets the text size', (await api('GET', '/api/device/profile', { token: dev })).body.textScale, 1.3);
+
 check('impact counts are anonymous totals', JSON.stringify(Object.keys((await api('GET', '/api/impact')).body).sort()),
   JSON.stringify(['alertsAnswered', 'alertsSent', 'byLanguage', 'byRisk', 'checks', 'familyMembers', 'households', 'medianReplyMinutes', 'medianVerdictSeconds', 'since']));
 check('push key is served (generated, no config)', ((await api('GET', '/api/push/key')).body.publicKey || '').length > 80, true);

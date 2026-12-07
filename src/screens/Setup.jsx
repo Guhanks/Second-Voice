@@ -9,7 +9,44 @@ import TrustedVoice from './TrustedVoice.jsx';
 
 // Settings tab: everything the setup wizard asks, editable later, plus the
 // server's key status. For the family; the elder only needs the Check tab.
-export default function Setup({ settings, onSave, onRunWizard }) {
+export default function Setup({ settings, onSave, onRunWizard, profile, onUnpair }) {
+  // Connected to the Family app: everything is managed from the family's phone.
+  if (profile) return <PairedSettings profile={profile} onUnpair={onUnpair} />;
+  return <LocalSetup settings={settings} onSave={onSave} onRunWizard={onRunWizard} />;
+}
+
+function PairedSettings({ profile, onUnpair }) {
+  const names = (profile.family || []).map((f) => f.name).join(', ');
+  return (
+    <main className="page setup">
+      <h1>Settings</h1>
+      <section>
+        <h2>Connected to family</h2>
+        <p>
+          This phone is looked after by <b>{names || 'your family'}</b> through the Second Voice Family app. Language, contacts,
+          check-in time and the family voice message are all changed there.
+        </p>
+        <p className="muted small">
+          Language: {LANGS[profile.elderLang]?.native} · Daily check-in {profile.checkinBy ? `by ${profile.checkinBy}` : 'reminders off'}
+        </p>
+      </section>
+      <section>
+        <h2>This phone</h2>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            if (window.confirm('Disconnect this phone from the family? Alerts and check-ins will stop until it is connected again.')) onUnpair();
+          }}
+        >
+          Disconnect this phone
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function LocalSetup({ settings, onSave, onRunWizard }) {
   const [form, setForm] = useState(settings);
   const [msg, setMsg] = useState('');
   const [ttsOk, setTtsOk] = useState(null);

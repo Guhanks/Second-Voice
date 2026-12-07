@@ -11,7 +11,7 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-export default function Home({ state, nav, refresh, offline }) {
+export default function Home({ state, nav, refresh, offline, onLeaveDemo }) {
   const { household: h, me } = state;
   const [sheet, setSheet] = useState(null);
   const [invite, setInvite] = useState(null);
@@ -51,6 +51,15 @@ export default function Home({ state, nav, refresh, offline }) {
           <p className="sub">{offline ? 'Offline: showing the last update' : `Looking after ${h.elderName} with Second Voice`}</p>
         </div>
       </div>
+
+      {me.demo && (
+        <div className="note" style={{ marginBottom: 14 }}>
+          <b>Demo family.</b> Look around: open the alert, send a message, check the scam guide.{' '}
+          <a href="/family" onClick={(e) => (e.preventDefault(), onLeaveDemo?.())}>
+            Set up my own →
+          </a>
+        </div>
+      )}
 
       {newAlert && (
         <button type="button" className={`urgent ${newAlert.risk === 'scam' ? '' : 'amber'}`} onClick={() => nav(`/family/alert/${newAlert.id}`)}>

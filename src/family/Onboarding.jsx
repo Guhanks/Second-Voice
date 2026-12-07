@@ -99,6 +99,28 @@ export default function Onboarding({ onSignedIn, onDone }) {
           <button type="button" className="btn amber block" onClick={() => setStep('details')}>
             Set up for my parent
           </button>
+          <button
+            type="button"
+            className="btn ghost block"
+            style={{ marginTop: 10 }}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError('');
+              try {
+                const out = await familyApi.demo();
+                onSignedIn(out.token);
+                onDone();
+              } catch {
+                setError('Could not load the demo. Check the connection.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? 'Loading…' : '👀 See a demo family'}
+          </button>
+          {error && <p className="error-msg" style={{ marginTop: 10 }}>{error}</p>}
           <p className="muted small" style={{ textAlign: 'center', marginTop: 14 }}>
             Invited by a family member? Open the invite link they sent you.
           </p>

@@ -8,7 +8,7 @@ const STEPS = ['Welcome', 'Language', 'People', 'Alerts', 'Voice', 'Done'];
 
 // First-launch setup for the family, one question per screen.
 // Everything is optional: "Skip" always leads to a working app.
-export default function Wizard({ settings, onSave, onFinish }) {
+export default function Wizard({ settings, onSave, onFinish, onConnect }) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(settings);
   const [msg, setMsg] = useState('');
@@ -62,7 +62,18 @@ export default function Wizard({ settings, onSave, onFinish }) {
             A second opinion during a scary phone call. Your parent presses one big button, says what is happening, and hears
             right away whether it is a scam. With their permission, you get an alert and can reply with your voice.
           </p>
-          <p className="muted">Setup takes about two minutes and is done once, by the family.</p>
+          <p className="muted">Setup is done once, by the family.</p>
+          {onConnect && (
+            <div className="wiz-choice">
+              <button type="button" className="primary" onClick={onConnect}>
+                My family will connect this phone
+              </button>
+              <p className="muted small">
+                Recommended. In the <b>Second Voice Family</b> app on their phone, they tap <b>Connect phone</b> and show a QR
+                code. Alerts, check-ins and messages then work automatically.
+              </p>
+            </div>
+          )}
         </section>
       )}
 
@@ -108,23 +119,30 @@ export default function Wizard({ settings, onSave, onFinish }) {
       {step === 3 && (
         <section className="wiz-card setup">
           <h1>How should we reach you?</h1>
-          <ol className="howto">
-            <li>Open Telegram and send /start to the Second Voice bot.</li>
-            <li>Get your chat ID from @userinfobot and paste it below.</li>
-          </ol>
           <label>
-            Your Telegram chat ID
-            <input value={form.chatId} onChange={set('chatId')} inputMode="numeric" placeholder="123456789" />
-          </label>
-          <label>
-            Your phone, with country code (for the call button and WhatsApp/SMS)
+            Your phone, with country code
             <input value={form.phone} onChange={set('phone')} inputMode="tel" placeholder="91 98765 43210" />
           </label>
-          <div className="row">
-            <button type="button" className="secondary" onClick={testAlert}>
-              Send a test alert
-            </button>
-          </div>
+          <p className="muted small">
+            Used for the big “Call” button and to send you the alert by WhatsApp or SMS from this phone. For automatic alerts on
+            your phone, use the Second Voice Family app instead.
+          </p>
+          <details className="advanced">
+            <summary>Advanced: Telegram bot</summary>
+            <ol className="howto">
+              <li>Open Telegram and send /start to the Second Voice bot.</li>
+              <li>Get your chat ID from @userinfobot and paste it below.</li>
+            </ol>
+            <label>
+              Your Telegram chat ID
+              <input value={form.chatId} onChange={set('chatId')} inputMode="numeric" placeholder="123456789" />
+            </label>
+            <div className="row">
+              <button type="button" className="secondary" onClick={testAlert}>
+                Send a test alert
+              </button>
+            </div>
+          </details>
         </section>
       )}
 

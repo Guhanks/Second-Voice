@@ -102,6 +102,7 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
     elderLang: h.elderLang,
     elderPhone: h.elderPhone || '',
     checkinBy: h.checkinBy,
+    textScale: h.textScale || 1,
     myName: state.me.name,
     myPhone: state.me.phone || '',
   });
@@ -121,6 +122,7 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
         elderLang: form.elderLang,
         elderPhone: form.elderPhone,
         checkinBy: form.checkinBy,
+        textScale: Number(form.textScale),
         me: { name: form.myName, phone: form.myPhone },
       });
       setSaved('Saved. Their phone picks this up next time it opens.');
@@ -155,6 +157,14 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
         <label className="field">
           <span>Their mobile number</span>
           <input value={form.elderPhone} onChange={set('elderPhone')} inputMode="tel" placeholder="98765 01234" />
+        </label>
+        <label className="field">
+          <span>Text size on their phone</span>
+          <select value={String(form.textScale)} onChange={set('textScale')}>
+            <option value="1">Normal (already large)</option>
+            <option value="1.15">Larger</option>
+            <option value="1.3">Largest</option>
+          </select>
         </label>
         <label className="field">
           <span>Daily check-in expected by</span>

@@ -22,7 +22,7 @@ import { LANGS, detectLanguage } from './lib/languages.js';
 import { t } from './lib/i18n.js';
 import { loadDemoCase } from './lib/demo.js';
 import { releaseMic } from './lib/recorder.js';
-import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode } from './lib/deviceApi.js';
+import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode, unpair } from './lib/deviceApi.js';
 import { telHref } from './lib/http.js';
 import { registerSW, setManifest } from './lib/pwa.js';
 
@@ -181,6 +181,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = LANGS[lang]?.bcp47 || 'en';
   }, [lang]);
+
+  // Text size chosen by the family in their app.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--text-scale', String(profile?.textScale || 1));
+  }, [profile?.textScale]);
 
   // A family member's message: shown big and spoken aloud (after any session in progress).
   const deliverMessage = useCallback(
@@ -364,31 +369,52 @@ export default function App() {
     return ok;
   };
 
+  const finishWizard = (next = 'home') => {
+    try {
+      localStorage.setItem(WIZARD_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    setScreen(next);
+    if (window.location.hash) window.location.hash = '';
+    else setRoute('app');
+  };
+
   if (route === 'wizard') {
     return (
-      <Wizard
-        settings={localSettings}
-        onSave={save}
-        onFinish={() => {
-          try {
-            localStorage.setItem(WIZARD_KEY, '1');
-          } catch {
-            /* ignore */
-          }
-          if (window.location.hash) window.location.hash = '';
-          else setRoute('app');
-        }}
-      />
+      <div className="app">
+        <Wizard
+          settings={localSettings}
+          onSave={save}
+          onFinish={() => finishWizard('home')}
+          onConnect={() => finishWizard('pair')} // the recommended path: the family connects this phone
+        />
+      </div>
     );
   }
 
+  // Paired phones are run from the family's app: no tab bar, just the button and tiles.
+  const showTabs = !profile;
+
   if (route !== 'app') {
     return (
-      <div className="app with-tabs">
-        {route === 'setup' && <Setup settings={localSettings} onSave={save} onRunWizard={() => (window.location.hash = '#welcome')} />}
+      <div className={`app ${showTabs ? 'with-tabs' : ''}`}>
+        {route === 'setup' && (
+          <Setup
+            settings={localSettings}
+            onSave={save}
+            onRunWizard={() => (window.location.hash = '#welcome')}
+            profile={profile}
+            onUnpair={() => {
+              unpair();
+              setProfile(null);
+              window.location.hash = '';
+            }}
+          />
+        )}
         {route === 'history' && <History />}
         {route === 'guide' && <Guide settings={settings} />}
-        <TabBar route={route} />
+        {showTabs && <TabBar route={route} />}
       </div>
     );
   }
@@ -404,7 +430,7 @@ export default function App() {
     : null;
 
   return (
-    <div className={`app ${screen === 'home' ? 'with-tabs' : ''}`} dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
+    <div className={`app ${screen === 'home' && showTabs ? 'with-tabs' : ''}`} dir={LANGS[lang]?.rtl ? 'rtl' : 'ltr'}>
       {screen === 'home' && (
         <Home
           lang={L}
@@ -424,7 +450,7 @@ export default function App() {
           playingReply={playingReply}
         />
       )}
-      {screen === 'home' && <TabBar route="app" />}
+      {screen === 'home' && showTabs && <TabBar route="app" />}
       {(screen === 'listening' || screen === 'checkin') && (
         <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} choices={choices} onChoice={onChoice} />
       )}

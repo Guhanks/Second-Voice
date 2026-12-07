@@ -39,6 +39,26 @@ async function useCloudSpeech() {
 const VERDICT_FIELDS = ['risk', 'scam_type', 'reason', 'summary', 'spoken_reply', 'reply_language', 'model'];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 
+/**
+ * Silence feels like a crash to a worried elder. If the answer takes longer than
+ * 6 s (the free AI tier is sometimes busy), say "Still checking, please wait" once.
+ */
+async function withPatience(io, lang, promise) {
+  let done = false;
+  const timer = setTimeout(() => {
+    if (!done && !io.signal.aborted) {
+      io.show({ caption: t(lang, 'stillChecking') });
+      io.say(t(lang, 'stillChecking'), lang).catch(() => {});
+    }
+  }, 6000);
+  try {
+    return await promise;
+  } finally {
+    done = true;
+    clearTimeout(timer);
+  }
+}
+
 const NO_MIC = new Set(['unsupported', 'denied', 'network']);
 const never = new Promise(() => {});
 const sleep = (ms, signal) =>
@@ -115,7 +135,7 @@ export async function runSession(io, { settings, demoCase }) {
         }
         io.show({ mode: 'checking', caption: t(lang, 'checking') });
         checkStarted = performance.now();
-        const r = await listenAudio(rec.wav, { mode: 'describe', lang, signal });
+        const r = await withPatience(io, lang, listenAudio(rec.wav, { mode: 'describe', lang, signal }));
         if (signal.aborted) return;
         if (r.ok && r.body.clarity === 'clear' && r.body.transcript?.trim().length >= 2) {
           heard = r.body;
@@ -177,7 +197,7 @@ export async function runSession(io, { settings, demoCase }) {
       await sleep(1200, signal);
       verdict = { ...demoCase.verdict, source: 'demo' };
     } else {
-      verdict = await analyseTranscript(transcript, lang, signal);
+      verdict = await withPatience(io, lang, analyseTranscript(transcript, lang, signal));
     }
     // Wrong language detected? Follow the language the user actually spoke.
     if (isLang(verdict.reply_language)) lang = verdict.reply_language;

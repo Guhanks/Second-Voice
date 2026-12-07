@@ -111,7 +111,10 @@ CREATE INDEX IF NOT EXISTS stories_by_lang ON stories (lang);
 `;
 
 // Columns added after the first release: added in place on older databases.
-const ADDED_COLUMNS = [['households', 'elder_phone', "TEXT NOT NULL DEFAULT ''"]];
+const ADDED_COLUMNS = [
+  ['households', 'elder_phone', "TEXT NOT NULL DEFAULT ''"],
+  ['households', 'text_scale', 'REAL NOT NULL DEFAULT 1'], // elder's text size, set by the family
+];
 
 function migrate(d) {
   for (const [table, column, def] of ADDED_COLUMNS) {

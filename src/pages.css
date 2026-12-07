@@ -543,3 +543,33 @@
   border-color: var(--accent);
   color: #1a1200;
 }
+
+/* Wizard: "my family will connect this phone" (recommended path) and advanced Telegram */
+:where(.app) .wiz-choice {
+  margin-top: 18px;
+  display: grid;
+  gap: 8px;
+}
+:where(.app) .wiz-choice .primary {
+  width: 100%;
+}
+:where(.app) details.advanced {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+:where(.app) details.advanced summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--muted);
+}
+:where(.app) .wiz-choice .primary {
+  background: var(--accent);
+  color: #1a1200;
+  border: 0;
+  border-radius: 16px;
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 800;
+}

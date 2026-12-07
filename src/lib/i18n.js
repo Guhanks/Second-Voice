@@ -63,6 +63,7 @@ const S = {
     newMessage: "New message from {name}",
     callName: "Call {name}",
     helpline: "Cyber crime helpline 1930",
+    stillChecking: "Still checking. Please wait a moment.",
   },
   hi: {
     greet: 'क्या हुआ? मुझे बताइए।',
@@ -123,6 +124,7 @@ const S = {
     newMessage: "{name} का नया संदेश",
     callName: "{name} को फ़ोन करें",
     helpline: "साइबर अपराध हेल्पलाइन 1930",
+    stillChecking: "अभी जाँच हो रही है। कृपया थोड़ा रुकिए।",
   },
   ta: {
     greet: 'என்ன ஆச்சு? சொல்லுங்க.',
@@ -183,6 +185,7 @@ const S = {
     newMessage: "{name} அனுப்பிய புதிய செய்தி",
     callName: "{name}-க்கு அழைக்கவும்",
     helpline: "சைபர் குற்ற உதவி எண் 1930",
+    stillChecking: "இன்னும் பார்த்துக்கிட்டு இருக்கேன். கொஞ்சம் பொறுங்க.",
   },
   te: {
     greet: 'ఏం జరిగింది? నాకు చెప్పండి.',
@@ -242,6 +245,7 @@ const S = {
     newMessage: "{name} నుండి కొత్త సందేశం",
     callName: "{name}కి ఫోన్ చేయండి",
     helpline: "సైబర్ క్రైమ్ హెల్ప్‌లైన్ 1930",
+    stillChecking: "ఇంకా చూస్తున్నాను. దయచేసి కొంచెం ఆగండి.",
   },
   kn: {
     greet: 'ಏನಾಯಿತು? ನನಗೆ ಹೇಳಿ.',
@@ -301,6 +305,7 @@ const S = {
     newMessage: "{name} ಅವರಿಂದ ಹೊಸ ಸಂದೇಶ",
     callName: "{name} ಅವರಿಗೆ ಕರೆ ಮಾಡಿ",
     helpline: "ಸೈಬರ್ ಅಪರಾಧ ಸಹಾಯವಾಣಿ 1930",
+    stillChecking: "ಇನ್ನೂ ಪರಿಶೀಲಿಸುತ್ತಿದ್ದೇನೆ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಕಾಯಿರಿ.",
   },
   ml: {
     greet: 'എന്താണ് സംഭവിച്ചത്? എന്നോട് പറയൂ.',
@@ -360,6 +365,7 @@ const S = {
     newMessage: "{name} അയച്ച പുതിയ സന്ദേശം",
     callName: "{name}-നെ വിളിക്കൂ",
     helpline: "സൈബർ ക്രൈം ഹെൽപ്‌ലൈൻ 1930",
+    stillChecking: "ഇപ്പോഴും പരിശോധിക്കുന്നു. ദയവായി അൽപ്പം കാത്തിരിക്കൂ.",
   },
   bn: {
     greet: 'কী হয়েছে? আমাকে বলুন।',
@@ -418,6 +424,7 @@ const S = {
     newMessage: "{name}-এর নতুন বার্তা",
     callName: "{name}-কে ফোন করুন",
     helpline: "সাইবার অপরাধ হেল্পলাইন 1930",
+    stillChecking: "এখনও দেখছি। একটু অপেক্ষা করুন।",
   },
   mr: {
     greet: 'काय झालं? मला सांगा.',
@@ -476,6 +483,7 @@ const S = {
     newMessage: "{name} यांचा नवीन संदेश",
     callName: "{name} यांना फोन करा",
     helpline: "सायबर गुन्हे हेल्पलाइन 1930",
+    stillChecking: "अजून तपासत आहे. कृपया थोडं थांबा.",
   },
   gu: {
     greet: 'શું થયું? મને કહો.',
@@ -535,6 +543,7 @@ const S = {
     newMessage: "{name}નો નવો સંદેશ",
     callName: "{name}ને ફોન કરો",
     helpline: "સાયબર ક્રાઇમ હેલ્પલાઇન 1930",
+    stillChecking: "હજી તપાસ ચાલે છે. કૃપા કરીને થોડી રાહ જુઓ.",
   },
   pa: {
     greet: 'ਕੀ ਹੋਇਆ? ਮੈਨੂੰ ਦੱਸੋ ਜੀ।',
@@ -594,6 +603,7 @@ const S = {
     newMessage: "{name} ਦਾ ਨਵਾਂ ਸੁਨੇਹਾ",
     callName: "{name} ਨੂੰ ਫ਼ੋਨ ਕਰੋ",
     helpline: "ਸਾਈਬਰ ਅਪਰਾਧ ਹੈਲਪਲਾਈਨ 1930",
+    stillChecking: "ਅਜੇ ਜਾਂਚ ਹੋ ਰਹੀ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਥੋੜ੍ਹਾ ਰੁਕੋ।",
   },
   or: {
     greet: "କ'ଣ ହେଲା? ମୋତେ କୁହନ୍ତୁ।",
@@ -653,6 +663,7 @@ const S = {
     newMessage: "{name}ଙ୍କ ନୂଆ ବାର୍ତ୍ତା",
     callName: "{name}ଙ୍କୁ ଫୋନ କରନ୍ତୁ",
     helpline: "ସାଇବର କ୍ରାଇମ ହେଲ୍ପଲାଇନ 1930",
+    stillChecking: "ଏବେ ବି ଯାଞ୍ଚ କରୁଛି। ଦୟାକରି ଟିକେ ଅପେକ୍ଷା କରନ୍ତୁ।",
   },
   as: {
     greet: "কি হ'ল? মোক কওক।",
@@ -711,6 +722,7 @@ const S = {
     newMessage: "{name}ৰ নতুন বাৰ্তা",
     callName: "{name}ক ফোন কৰক",
     helpline: "চাইবাৰ অপৰাধ হেল্পলাইন 1930",
+    stillChecking: "এতিয়াও পৰীক্ষা কৰি আছোঁ। অনুগ্ৰহ কৰি অলপ ৰ'ব।",
   },
   ur: {
     greet: 'کیا ہوا؟ مجھے بتائیے۔',
@@ -769,6 +781,7 @@ const S = {
     newMessage: "{name} کا نیا پیغام",
     callName: "{name} کو فون کریں",
     helpline: "سائبر کرائم ہیلپ لائن 1930",
+    stillChecking: "ابھی جانچ ہو رہی ہے۔ براہِ کرم تھوڑا انتظار کیجیے۔",
   },
 };
 

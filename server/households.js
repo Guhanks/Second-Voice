@@ -75,6 +75,8 @@ export function updateHousehold(member, body) {
     h.id,
   );
   if (typeof body?.checkinBy === 'string') setCheckinTime(member, body.checkinBy);
+  if ([1, 1.15, 1.3].includes(body?.textScale))
+    db.prepare('UPDATE households SET text_scale = ? WHERE id = ?').run(body.textScale, h.id);
   if (typeof body?.elderPhone === 'string')
     db.prepare('UPDATE households SET elder_phone = ? WHERE id = ?').run(str(body.elderPhone, 20), h.id);
   if (body?.me) {
@@ -159,6 +161,7 @@ export function deviceProfile(device) {
     hasVoice,
     checkinBy: h.checkin_by,
     checkedInToday: checkedInToday(device.household_id),
+    textScale: h.text_scale || 1,
   };
 }
 
@@ -197,7 +200,7 @@ export function familyState(member) {
     .get(h.id).t;
   const voice = db.prepare('SELECT member_id, created_at FROM voices WHERE household_id = ?').get(h.id);
   return {
-    me: { id: member.id, name: member.name, phone: member.phone, pushOn },
+    me: { id: member.id, name: member.name, phone: member.phone, pushOn, demo: member.relation === 'demo' },
     household: {
       elderName: h.elder_name,
       elderLang: h.elder_lang,
@@ -205,6 +208,7 @@ export function familyState(member) {
       voiceMode: h.voice_mode,
       checkinBy: h.checkin_by,
       elderPhone: h.elder_phone,
+      textScale: h.text_scale || 1,
     },
     checkins: recentCheckins(h.id, 7),
     checkedInToday: checkedInToday(h.id),
@@ -342,22 +346,27 @@ const median = (xs) => {
   return s[Math.floor(s.length / 2)];
 };
 
-/** Anonymous totals across every household, for the public impact page. */
+/** Anonymous totals across every real household (demo households excluded), for the impact page. */
 export function impactStats() {
   const db = getDb();
   const count = (sql, ...p) => db.prepare(sql).get(...p).n;
-  const checks = db.prepare("SELECT risk, language, source, latency_ms FROM events WHERE type = 'check'").all();
+  const REAL = "household_id NOT IN (SELECT household_id FROM members WHERE relation = 'demo')";
+  const checks = db
+    .prepare(`SELECT risk, language, source, latency_ms FROM events WHERE type = 'check' AND (household_id IS NULL OR ${REAL})`)
+    .all();
   const byRisk = {};
   const byLanguage = {};
   for (const c of checks) {
     byRisk[c.risk || 'unknown'] = (byRisk[c.risk || 'unknown'] || 0) + 1;
     if (c.language) byLanguage[c.language] = (byLanguage[c.language] || 0) + 1;
   }
-  const alerts = db.prepare('SELECT a.created_at, MIN(r.created_at) AS first_reply FROM alerts a LEFT JOIN replies r ON r.alert_id = a.id GROUP BY a.id').all();
+  const alerts = db
+    .prepare(`SELECT a.created_at, MIN(r.created_at) AS first_reply FROM alerts a LEFT JOIN replies r ON r.alert_id = a.id WHERE a.${REAL} GROUP BY a.id`)
+    .all();
   const replyMinutes = alerts.filter((a) => a.first_reply).map((a) => (a.first_reply - a.created_at) / 60000);
   return {
-    households: count('SELECT COUNT(*) AS n FROM households'),
-    familyMembers: count('SELECT COUNT(*) AS n FROM members'),
+    households: count(`SELECT COUNT(*) AS n FROM households WHERE id NOT IN (SELECT household_id FROM members WHERE relation = 'demo')`),
+    familyMembers: count("SELECT COUNT(*) AS n FROM members WHERE relation != 'demo'"),
     checks: checks.length,
     byRisk,
     byLanguage,
