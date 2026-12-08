@@ -12,6 +12,8 @@
     "test": "node scripts/selftest.mjs",
     "eval": "node scripts/eval.mjs",
     "make-audio": "node scripts/make-audio-cases.mjs",
+    "make-calls": "node scripts/make-call-clips.mjs",
+    "guard-check": "node scripts/guard-check.mjs",
     "listen-check": "node scripts/listen-check.mjs"
   },
   "engines": {

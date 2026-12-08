@@ -790,3 +790,107 @@
     animation: none;
   }
 }
+
+/* Enrolled through a partner (bank, care home...) */
+.partner-banner {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--f-amber-soft);
+  border: 1.5px solid #f3dc9b;
+  box-shadow: none;
+}
+.partner-banner .ficon {
+  color: var(--f-sus);
+  flex: none;
+  margin-top: 2px;
+}
+.share-consent {
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0 14px;
+  line-height: 1.45;
+}
+.share-consent input {
+  margin-top: 3px;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+/* Scam Number Network */
+.num-form {
+  display: grid;
+  gap: 8px;
+}
+.num-row {
+  display: flex;
+  gap: 8px;
+}
+.num-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1.5px solid var(--f-line);
+  background: #fff;
+  border-radius: 12px;
+  padding: 13px 14px;
+  font-size: 17px;
+}
+.num-row input:focus {
+  border-color: var(--f-amber);
+  outline: none;
+}
+.num-row .btn {
+  flex: none;
+  width: auto;
+}
+.num-result {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.num-result b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+}
+.num-result.danger {
+  background: #fdecee;
+  border: 1px solid #f2b8bf;
+  color: #7a0a17;
+}
+.num-result.flagged {
+  background: #e9f7ef;
+  border: 1px solid #b6e2c6;
+  color: #11502c;
+}
+.num-result.clear {
+  background: #f2f4f8;
+  border: 1px solid #dde2ea;
+  color: #2a3345;
+}
+.num-result a {
+  color: inherit;
+  font-weight: 600;
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}

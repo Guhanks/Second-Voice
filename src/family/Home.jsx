@@ -5,6 +5,7 @@ import { familyApi } from '../lib/familyApi.js';
 import { Icon, MOOD, RISK, Sheet, clock, timeAgo } from './ui.jsx';
 import QuickReplies from './QuickReplies.jsx';
 import PushSetup from './PushSetup.jsx';
+import { CheckNumber } from './Numbers.jsx';
 
 function greeting() {
   const h = Number(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }));
@@ -49,6 +50,11 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo }) {
             {greeting()}, {me.name}
           </h1>
           <p className="sub">{offline ? 'Offline: showing the last update' : `Looking after ${h.elderName} with Second Voice`}</p>
+          {h.partner && (
+            <span className="badge muted" style={{ marginTop: 6 }}>
+              <Icon name="shield" size={15} /> Offered by {h.partner.name}
+            </span>
+          )}
         </div>
       </div>
 
@@ -199,6 +205,14 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo }) {
             </div>
           ),
         )}
+      </div>
+
+      <p className="section-title">Is this number a scam?</p>
+      <div className="card-f">
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Check a number against every family’s reports before you or {h.elderName} call it back.
+        </p>
+        <CheckNumber />
       </div>
 
       {sheet === 'message' && (

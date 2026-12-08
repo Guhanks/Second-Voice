@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Home from './screens/Home.jsx';
 import Listening from './screens/Listening.jsx';
+import CallGuard from './screens/CallGuard.jsx';
 import Result from './screens/Result.jsx';
 import Setup from './screens/Setup.jsx';
 import Story from './screens/Story.jsx';
@@ -17,6 +18,7 @@ import { fetchNewReplies, markHeard, playReply } from './lib/replies.js';
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { runSession } from './lib/session.js';
 import { runCheckin } from './lib/checkinFlow.js';
+import { runCallGuard } from './lib/callGuard.js';
 import { clearSpeechCache, prefetchSpeech, speak, stopSpeaking } from './lib/tts.js';
 import { LANGS, detectLanguage } from './lib/languages.js';
 import { t } from './lib/i18n.js';
@@ -66,6 +68,7 @@ function effectiveSettings(local, profile) {
     ...local,
     lang: profile.elderLang || local.lang,
     voiceMode: profile.voiceMode || local.voiceMode,
+    guardSpeaks: profile.guardSpeaks !== false,
     elderName: profile.elderName,
     contactName: fam.name || '',
     phone: fam.phone || '',
@@ -93,6 +96,7 @@ export default function App() {
   const sessionRef = useRef(null);
   const answerRef = useRef(null);
   const choiceRef = useRef(null);
+  const guardStopRef = useRef(null); // Call Guard's Stop button
   const greetedAt = useRef(0);
   const lastPulse = useRef(0);
   const pendingMessages = useRef([]);
@@ -220,6 +224,7 @@ export default function App() {
     answerRef.current?.(null);
     answerRef.current = null;
     choiceRef.current = null;
+    guardStopRef.current = null;
     setAsking(false);
     setChoosing(false);
     // Discard everything from the session: transcript, verdict, alert status.
@@ -297,6 +302,9 @@ export default function App() {
           })
       : undefined,
     checkedIn: () => setProfile((p) => (p ? { ...p, checkedInToday: true } : p)),
+    onGuardStop: (fn) => {
+      guardStopRef.current = fn;
+    },
   });
 
   const run = useCallback(
@@ -335,6 +343,9 @@ export default function App() {
       const demoCase = demo || DEMO_PARAM ? await loadDemoCase(demoIndex.current++, DEMO_PARAM === 'live') : null;
       await runSession(io, { settings, demoCase });
     });
+
+  // "Listen to my call": only on the elder's tap, only while the screen is open.
+  const startGuard = () => run((io) => runCallGuard(io, { settings }));
 
   const startCheckin = () =>
     run(async (io) => {
@@ -440,6 +451,7 @@ export default function App() {
           onTap={() => startCheck(false)}
           onLongPress={() => startCheck(true)}
           onCheckin={startCheckin}
+          onGuard={startGuard}
           onStories={() => {
             stopSpeaking();
             setScreen('story');
@@ -453,6 +465,9 @@ export default function App() {
       {screen === 'home' && showTabs && <TabBar route="app" />}
       {(screen === 'listening' || screen === 'checkin') && (
         <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} choices={choices} onChoice={onChoice} />
+      )}
+      {screen === 'guard' && (
+        <CallGuard lang={lang} ui={ui} onStop={() => guardStopRef.current?.()} onHome={goHome} />
       )}
       {screen === 'result' && (
         <Result

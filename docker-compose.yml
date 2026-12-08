@@ -16,6 +16,7 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      ALLOW_EMERGENCY_CALLS: ${ALLOW_EMERGENCY_CALLS:-}
     volumes:
       - sv-data:/app/data
     restart: unless-stopped

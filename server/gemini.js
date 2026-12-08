@@ -43,19 +43,48 @@ export const fail = (status, error) => ({ status, body: { error } });
  * @param {string} o.tag            label for logs
  * @returns {Promise<{status:number, body:object}>} body includes `model` on success
  */
+// Token counts of recent calls (in-memory, last 200), for the cost-per-check
+// numbers in `npm run eval`. Never sent to clients.
+const usageLog = [];
+export const recentUsage = () => usageLog.slice();
+function logUsage(model, meta) {
+  if (!meta) return;
+  usageLog.push({
+    model,
+    input: meta.promptTokenCount || 0,
+    audioInput: (meta.promptTokensDetails || []).find((d) => d.modality === 'AUDIO')?.tokenCount || 0,
+    output: (meta.candidatesTokenCount || 0) + (meta.thoughtsTokenCount || 0), // thinking is billed as output
+  });
+  if (usageLog.length > 200) usageLog.shift();
+}
+
 export async function generateJson({ system, parts, schema, validate, firstTimeoutMs, laterTimeoutMs, tag = 'gemini' }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return fail(503, 'not_configured');
 
   let last = fail(502, 'upstream_error');
-  for (const [i, model] of models().entries()) {
+  // Models that just said "quota used up" are skipped for a while, so a live call
+  // isn't spent waiting on them; if every model is resting, try them all anyway.
+  const all = models();
+  const ready = all.filter((m) => !(coolUntil.get(m) > Date.now()));
+  for (const [i, model] of (ready.length ? ready : all).entries()) {
     const out = await callModel({ model, key, system, parts, schema, validate, timeoutMs: i ? laterTimeoutMs : firstTimeoutMs });
     if (out.status === 200) return { status: 200, body: { ...out.body, model } };
     last = out;
+    if (out.body.error === 'rate_limited') coolUntil.set(model, Date.now() + (out.retryMs || 60000));
     if (!RETRYABLE.has(out.body.error)) break; // bad key, blocked content: another model won't help
     console.warn(`${tag}: ${model} -> ${out.body.error}, trying next model`);
   }
   return last;
+}
+
+// model -> time until which it is skipped after a 429 (in memory only)
+const coolUntil = new Map();
+/** How long Google asks us to wait: its RetryInfo, or longer for a daily quota. */
+export function retryDelayMs(detail) {
+  if (/PerDay/i.test(detail)) return 30 * 60000;
+  const m = String(detail).match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
+  return m ? Math.min(10 * 60000, Math.max(5000, Number(m[1]) * 1000)) : 60000;
 }
 
 async function callModel({ model, key, system, parts, schema, validate, timeoutMs }) {
@@ -88,7 +117,7 @@ async function callModel({ model, key, system, parts, schema, validate, timeoutM
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    if (res.status === 429) return fail(429, 'rate_limited'); // free-tier quota used up
+    if (res.status === 429) return { ...fail(429, 'rate_limited'), retryMs: retryDelayMs(detail) }; // free-tier quota used up
     if (res.status === 503) return fail(503, 'overloaded'); // "high demand", usually temporary
     if (res.status === 404) return fail(502, 'not_found'); // model not available to this key
     if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(detail)) return fail(503, 'not_configured');
@@ -98,6 +127,7 @@ async function callModel({ model, key, system, parts, schema, validate, timeoutM
   }
 
   const data = await res.json().catch(() => null);
+  logUsage(model, data?.usageMetadata);
   if (data?.promptFeedback?.blockReason) return fail(502, 'blocked');
   const cand = data?.candidates?.[0];
   if (!cand) return fail(502, 'bad_output');

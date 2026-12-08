@@ -5,6 +5,8 @@
 import { isLang, LANGS } from '../src/lib/languages.js';
 import { getDb, hashToken, newCode, newId, newToken, now } from './db.js';
 import { checkedInToday, recentCheckins, setCheckinTime } from './checkin.js';
+import { publish } from './live.js';
+import { SCAM_TYPES } from './prompt.js';
 
 const PAIR_TTL_MS = 15 * 60 * 1000; // a QR code is valid for 15 minutes
 const INVITE_TTL_MS = 7 * 86400000;
@@ -41,17 +43,40 @@ export function createHousehold(body) {
   const elderLang = isLang(body?.elderLang) ? body.elderLang : 'en';
   if (!elderName || !memberName) throw new HttpError(400, 'names_required');
   const db = getDb();
+  // Enrolled through a partner's link (a bank, care home...): remember which one, and
+  // whether the family agreed to share safety status (on unless they untick it).
+  const org = body?.orgCode ? orgForCode(body.orgCode) : null;
+  if (body?.orgCode && !org) throw new HttpError(404, 'partner_code_invalid');
   const householdId = newId('hh');
   const token = newToken();
-  db.prepare('INSERT INTO households (id, created_at, elder_name, elder_lang, elder_phone) VALUES (?, ?, ?, ?, ?)').run(
-    householdId,
-    now(),
-    elderName,
-    elderLang,
-    str(body?.elderPhone, 20),
-  );
+  db.prepare(
+    'INSERT INTO households (id, created_at, elder_name, elder_lang, elder_phone, org_id, org_share) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(householdId, now(), elderName, elderLang, str(body?.elderPhone, 20), org?.id ?? null, org && body?.orgShare !== false ? 1 : 0);
   const memberId = insertMember(householdId, memberName, str(body?.relation, 30), str(body?.phone, 20), token);
   return { householdId, memberId, token };
+}
+
+/** A partner's enrollment code -> the partner (or null if unknown or expired). */
+export function orgForCode(code) {
+  return (
+    getDb()
+      .prepare('SELECT o.* FROM org_codes c JOIN orgs o ON o.id = c.org_id WHERE c.code = ? AND c.expires_at > ?')
+      .get(str(code, 12).toUpperCase(), now()) || null
+  );
+}
+
+/** The partner a household was enrolled by, if any: { id, name, kind } plus the family's share choice. */
+export function householdOrg(householdId) {
+  const r = getDb()
+    .prepare('SELECT o.id, o.name, o.kind, h.org_share FROM households h JOIN orgs o ON o.id = h.org_id WHERE h.id = ?')
+    .get(householdId);
+  return r ? { id: r.id, name: r.name, kind: r.kind, share: !!r.org_share } : null;
+}
+
+/** Tell a partner's open console that something changed (counts only, never words). */
+export function publishToOrg(householdId, event, data) {
+  const org = householdId ? householdOrg(householdId) : null;
+  return org ? publish('org', org.id, event, data) : 0;
 }
 
 function insertMember(householdId, name, relation, phone, token) {
@@ -79,6 +104,10 @@ export function updateHousehold(member, body) {
     db.prepare('UPDATE households SET text_scale = ? WHERE id = ?').run(body.textScale, h.id);
   if (typeof body?.elderPhone === 'string')
     db.prepare('UPDATE households SET elder_phone = ? WHERE id = ?').run(str(body.elderPhone, 20), h.id);
+  if (typeof body?.orgShare === 'boolean')
+    db.prepare('UPDATE households SET org_share = ? WHERE id = ?').run(body.orgShare ? 1 : 0, h.id);
+  if (typeof body?.guardSpeaks === 'boolean')
+    db.prepare('UPDATE households SET guard_speaks = ? WHERE id = ?').run(body.guardSpeaks ? 1 : 0, h.id);
   if (body?.me) {
     const name = str(body.me.name, 60) || member.name;
     const phone = typeof body.me.phone === 'string' ? str(body.me.phone, 20) : member.phone;
@@ -162,7 +191,16 @@ export function deviceProfile(device) {
     checkinBy: h.checkin_by,
     checkedInToday: checkedInToday(device.household_id),
     textScale: h.text_scale || 1,
+    guardSpeaks: h.guard_speaks !== 0, // Call Guard tells a scam caller off (family's choice)
+    partner: partnerBadge(device.household_id),
   };
+}
+
+/** "Protected by <partner>": name and kind only (and, for the family, their share choice). */
+function partnerBadge(householdId, withShare = false) {
+  const o = householdOrg(householdId);
+  if (!o) return null;
+  return withShare ? { name: o.name, kind: o.kind, share: o.share } : { name: o.name, kind: o.kind };
 }
 
 const publicAlert = (a, replies = []) => ({
@@ -175,6 +213,7 @@ const publicAlert = (a, replies = []) => ({
   transcript: a.transcript,
   language: a.language,
   status: a.status,
+  live: a.source === 'guard', // heard by Call Guard while the call was still on
   replies: replies.map((r) => ({ id: r.id, text: r.text, by: r.name, createdAt: r.created_at })),
 });
 
@@ -209,6 +248,8 @@ export function familyState(member) {
       checkinBy: h.checkin_by,
       elderPhone: h.elder_phone,
       textScale: h.text_scale || 1,
+      guardSpeaks: h.guard_speaks !== 0,
+      partner: partnerBadge(h.id, true),
     },
     checkins: recentCheckins(h.id, 7),
     checkedInToday: checkedInToday(h.id),
@@ -233,8 +274,8 @@ export function recordAlert(device, body) {
   const id = newId('al');
   getDb()
     .prepare(
-      `INSERT INTO alerts (id, household_id, device_id, created_at, risk, scam_type, reason, summary, transcript, language)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO alerts (id, household_id, device_id, created_at, risk, scam_type, reason, summary, transcript, language, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -247,6 +288,7 @@ export function recordAlert(device, body) {
       str(v.summary, 600),
       str(body?.transcript, 2000),
       isLang(body?.language) ? body.language : '',
+      body?.live === true ? 'guard' : null,
     );
   return getAlert(device.household_id, id);
 }
@@ -322,17 +364,28 @@ export function deleteVoice(member) {
 
 /** One check finished. No words, only the verdict, language and timing. */
 export function recordCheck(device, body) {
+  const ev = {
+    at: now(),
+    risk: ['scam', 'suspicious', 'safe'].includes(body?.risk) ? body.risk : null,
+    scamType: SCAM_TYPES.includes(body?.scamType) ? body.scamType : null,
+    language: isLang(body?.language) ? body.language : null,
+    live: body?.source === 'guard', // Call Guard: caught while the call was still on
+  };
   getDb()
-    .prepare('INSERT INTO events (household_id, type, created_at, risk, language, source, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .prepare(
+      'INSERT INTO events (household_id, type, created_at, risk, language, source, latency_ms, scam_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
     .run(
       device?.household_id || null,
       'check',
-      now(),
-      ['scam', 'suspicious', 'safe'].includes(body?.risk) ? body.risk : null,
-      isLang(body?.language) ? body.language : null,
+      ev.at,
+      ev.risk,
+      ev.language,
       str(body?.source, 20) || null,
       Number.isFinite(body?.latencyMs) ? Math.max(0, Math.min(600000, Math.round(body.latencyMs))) : null,
+      ev.scamType,
     );
+  publishToOrg(device?.household_id, 'check', ev);
   return { ok: true };
 }
 
@@ -350,7 +403,10 @@ const median = (xs) => {
 export function impactStats() {
   const db = getDb();
   const count = (sql, ...p) => db.prepare(sql).get(...p).n;
-  const REAL = "household_id NOT IN (SELECT household_id FROM members WHERE relation = 'demo')";
+  // Demo data never counts: demo families, and every household of a demo partner.
+  const DEMO_HH =
+    "SELECT household_id FROM members WHERE relation = 'demo' UNION SELECT id FROM households WHERE org_id IN (SELECT id FROM orgs WHERE demo = 1)";
+  const REAL = `household_id NOT IN (${DEMO_HH})`;
   const checks = db
     .prepare(`SELECT risk, language, source, latency_ms FROM events WHERE type = 'check' AND (household_id IS NULL OR ${REAL})`)
     .all();
@@ -365,8 +421,8 @@ export function impactStats() {
     .all();
   const replyMinutes = alerts.filter((a) => a.first_reply).map((a) => (a.first_reply - a.created_at) / 60000);
   return {
-    households: count(`SELECT COUNT(*) AS n FROM households WHERE id NOT IN (SELECT household_id FROM members WHERE relation = 'demo')`),
-    familyMembers: count("SELECT COUNT(*) AS n FROM members WHERE relation != 'demo'"),
+    households: count(`SELECT COUNT(*) AS n FROM households WHERE id NOT IN (${DEMO_HH})`),
+    familyMembers: count(`SELECT COUNT(*) AS n FROM members WHERE ${REAL}`),
     checks: checks.length,
     byRisk,
     byLanguage,
@@ -378,5 +434,10 @@ export function impactStats() {
     alertsAnswered: replyMinutes.length,
     medianReplyMinutes: replyMinutes.length ? Math.round(median(replyMinutes) * 10) / 10 : null,
     since: db.prepare('SELECT MIN(created_at) AS t FROM events').get().t,
+    // Scam Number Network: how many numbers real families have flagged for everyone.
+    network: db
+      .prepare(`SELECT COUNT(DISTINCT hash) AS numbers, COUNT(DISTINCT household_id) AS families FROM scam_number_reports WHERE ${REAL}`)
+      .get(),
+    liveCatches: count(`SELECT COUNT(*) AS n FROM events WHERE type = 'check' AND source = 'guard' AND risk = 'scam' AND (household_id IS NULL OR ${REAL})`),
   };
 }

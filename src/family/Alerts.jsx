@@ -5,6 +5,7 @@ import { telHref } from '../lib/http.js';
 import { familyApi } from '../lib/familyApi.js';
 import { Empty, Icon, RISK, RiskBadge, clock, timeAgo } from './ui.jsx';
 import QuickReplies from './QuickReplies.jsx';
+import { ReportNumber } from './Numbers.jsx';
 
 export function AlertsList({ state, nav }) {
   const { alerts, household: h } = state;
@@ -97,6 +98,7 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
       {alert && (
         <>
           <div className={`risk-hero ${RISK[alert.risk].cls}`}>
+            {alert.live && <span className="live-chip">🎧 Heard live by Call Guard, during the call</span>}
             <span className="small" style={{ opacity: 0.9 }}>
               {clock(alert.createdAt)} · {timeAgo(alert.createdAt)}
             </span>
@@ -141,6 +143,17 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
             )}
             <QuickReplies lang={h.elderLang} alertId={alert.id} elderName={h.elderName} onSent={load} />
           </div>
+
+          {alert.risk !== 'safe' && (
+            <div className="card-f">
+              <h2>Flag the number for every family</h2>
+              <p className="muted small" style={{ marginTop: 0 }}>
+                Scammers call many homes from the same number. Flag it once, and every family and partner using Second
+                Voice is warned when they check it.
+              </p>
+              <ReportNumber scamType={alert.scamType} elderName={h.elderName} />
+            </div>
+          )}
 
           <div className="card-f">
             <h2>Report it</h2>

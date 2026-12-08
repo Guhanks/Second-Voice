@@ -5,6 +5,7 @@
 //   - anyone:   health, analyze/listen/tts (the voice check works unpaired), impact
 //   - family:   the Family app, signed in with a member token
 //   - elder:    the elder's paired phone, signed in with a device token
+//   - partner:  the Partner console (bank, care home...), signed in with a partner token
 // Tokens travel as "Authorization: Bearer <token>", or ?token= for the few GET
 // routes that a browser opens directly (live events, audio).
 import { analyze } from './analyze.js';
@@ -33,6 +34,7 @@ import {
   MAX_VOICE_BYTES,
   memberByToken,
   pairDevice,
+  publishToOrg,
   recordAlert,
   recordCheck,
   removeDevice,
@@ -41,9 +43,22 @@ import {
 } from './households.js';
 import { notify, subscribe, unsubscribe, vapidKeys } from './push.js';
 import { listenTo, publish } from './live.js';
+import { checkNumber, familyViewer, partnerViewer, reportNumber, topNumbers } from './numbers.js';
 import { notifyMissedCheckins, recordCheckin } from './checkin.js';
 import { nextStory } from './stories.js';
 import { createDemoHousehold } from './demo.js';
+import { createDemoOrg } from './partnerDemo.js';
+import {
+  createOrg,
+  currentEnrollCode,
+  describeCode,
+  newEnrollCode,
+  overview,
+  partnerByToken,
+  radar,
+  report,
+  roster,
+} from './partners.js';
 import { buildReport } from './report.js';
 import { buildAlertText } from '../src/lib/alertText.js';
 
@@ -76,6 +91,7 @@ async function sendAlert({ device, body }) {
     const profile = deviceProfile(device);
     const label = { scam: 'may be on a SCAM call', suspicious: 'got a suspicious call', safe: 'checked a call' }[alertRec.risk];
     results.live = publish('household', device.household_id, 'alert', alertRec);
+    publishToOrg(device.household_id, 'alert', { at: alertRec.createdAt, risk: alertRec.risk }); // a count, no words
     const push = await notify({
       householdId: device.household_id,
       payload: {
@@ -127,7 +143,7 @@ const sse = (kind, id, hello) => ({
 
 // ---------- Route table ----------------------------------------------------------
 // [method, path (string or RegExp), handler(ctx), options]
-// options.auth: 'member' | 'device' | 'device?' (optional)   options.raw: max bytes
+// options.auth: 'member' | 'device' | 'device?' (optional) | 'partner'   options.raw: max bytes
 // options.limit: 'ai' for routes that spend Gemini quota
 const R = (method, path, handler, options = {}) => ({ method, path, handler, ...options });
 
@@ -153,7 +169,7 @@ const routes = [
     return { status: 201, body: out };
   }, { limit: 'signup' }),
   R('POST', '/api/family/join', ({ body }) => joinInvite(body), { limit: 'signup' }),
-  R('POST', '/api/family/demo', () => ({ status: 201, body: createDemoHousehold() }), { limit: 'signup' }),
+  R('POST', '/api/family/demo', ({ body }) => ({ status: 201, body: createDemoHousehold({ orgCode: body?.orgCode }) }), { limit: 'signup' }),
   R('GET', '/api/family/state', ({ member }) => familyState(member), { auth: 'member' }),
   R('PATCH', '/api/family/household', ({ member, body }) => updateHousehold(member, body), { auth: 'member' }),
   R('POST', '/api/family/pair-code', ({ member }) => createPairCode(member), { auth: 'member' }),
@@ -191,6 +207,24 @@ const routes = [
   R('POST', '/api/device/check', ({ device, body }) => recordCheck(device, body), { auth: 'device?' }),
   R('POST', '/api/device/checkin', ({ device, body }) => recordCheckin(device, body), { auth: 'device' }),
   R('GET', '/api/device/events', ({ device }) => sse('device', device.household_id, { ok: true }), { auth: 'device' }),
+
+  // Partner console (banks, insurers, care homes, NGOs, resident associations)
+  R('POST', '/api/partner/org', ({ body }) => ({ status: 201, body: createOrg(body) }), { limit: 'signup' }),
+  R('POST', '/api/partner/demo', () => ({ status: 201, body: createDemoOrg() }), { limit: 'signup' }),
+  R('GET', /^\/api\/partner\/code\/([\w-]+)$/, ({ m }) => describeCode(m[1])), // public: "Protected by <name>"
+  R('GET', '/api/partner/overview', ({ partner }) => overview(partner), { auth: 'partner' }),
+  R('GET', '/api/partner/radar', ({ partner }) => radar(partner), { auth: 'partner' }),
+  R('GET', '/api/partner/roster', ({ partner }) => roster(partner), { auth: 'partner' }),
+  R('GET', '/api/partner/report', ({ partner }) => report(partner), { auth: 'partner' }),
+  R('GET', '/api/partner/enroll', ({ partner }) => currentEnrollCode(partner), { auth: 'partner' }),
+  R('POST', '/api/partner/enroll', ({ partner }) => newEnrollCode(partner), { auth: 'partner' }),
+  R('GET', '/api/partner/events', ({ partner }) => sse('org', partner.org_id, { ok: true }), { auth: 'partner' }),
+  R('GET', '/api/partner/numbers', ({ partner }) => topNumbers(partnerViewer(partner)), { auth: 'partner' }),
+  R('GET', '/api/partner/numbers/check', ({ partner, query }) => checkNumber(query.get('n'), partnerViewer(partner)), { auth: 'partner' }),
+
+  // Scam Number Network: families report the number that called; everyone can check one.
+  R('POST', '/api/family/numbers', ({ member, body }) => reportNumber(member, body), { auth: 'member', limit: 'signup' }),
+  R('GET', '/api/family/numbers/check', ({ member, query }) => checkNumber(query.get('n'), familyViewer(member)), { auth: 'member' }),
 ];
 
 // ---------- Rate limits (per IP, per minute) ----------------------------------
@@ -251,7 +285,7 @@ export async function routeApi(method, pathname, ctx = {}) {
     if (route.auth) {
       const token = bearer(headers, query);
       const kind = route.auth.replace('?', '');
-      const who = kind === 'member' ? memberByToken(token) : deviceByToken(token);
+      const who = { member: memberByToken, device: deviceByToken, partner: partnerByToken }[kind](token);
       if (!who && !route.auth.endsWith('?')) return { status: 401, body: { error: 'sign_in_required' } };
       call[kind] = who;
     }

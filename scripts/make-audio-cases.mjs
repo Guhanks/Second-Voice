@@ -6,35 +6,13 @@
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { synthesize } from '../server/tts.js';
 import { encodeWav, rms } from '../src/lib/audio.js';
+import { parseWav } from './wav.mjs';
 
 if (existsSync('.env')) {
   for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
     if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
   }
-}
-
-/** Minimal WAV reader for 16-bit PCM mono (what Gemini TTS returns). */
-function parseWav(buf) {
-  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw new Error('not a WAV');
-  let off = 12;
-  let rate = 24000;
-  let channels = 1;
-  while (off + 8 <= buf.length) {
-    const id = buf.toString('ascii', off, off + 4);
-    const size = buf.readUInt32LE(off + 4);
-    if (id === 'fmt ') {
-      channels = buf.readUInt16LE(off + 10);
-      rate = buf.readUInt32LE(off + 12);
-    } else if (id === 'data') {
-      const n = Math.floor(Math.min(size, buf.length - off - 8) / 2 / channels);
-      const out = new Float32Array(n);
-      for (let i = 0; i < n; i++) out[i] = buf.readInt16LE(off + 8 + i * 2 * channels) / 0x8000;
-      return { rate, samples: out };
-    }
-    off += 8 + size + (size % 2);
-  }
-  throw new Error('no data chunk');
 }
 
 function pad(samples, rate, beforeS, afterS) {
@@ -58,8 +36,14 @@ function addNoise(samples, rate, snrDb = 10) {
 
 const STYLE = 'worried and a little out of breath, speaking slowly, with small hesitations and pauses';
 
+// The default set voiced for the audio eval (one or two per language family; each gets a noisy copy).
+const AUDIO_SET = [
+  'scam-ta-digital-arrest', 'scam-hi-cbi-video', 'legit-en-bank-txn-check',
+  'scam-te-kyc-otp', 'scam-ml-digital-arrest', 'legit-gu-fd', 'scam-ur-grandson', 'legit-ta-lic',
+];
 const only = process.argv.slice(2);
-const cases = JSON.parse(readFileSync('eval/cases.json', 'utf8')).filter((c) => !only.length || only.includes(c.id));
+const all = ['eval/cases.json', 'eval/suite.json'].filter(existsSync).flatMap((f) => JSON.parse(readFileSync(f, 'utf8')));
+const cases = all.filter((c) => (only.length ? only.includes(c.id) : !existsSync(`eval/audio/${c.id}.wav`) && AUDIO_SET.includes(c.id)));
 mkdirSync('eval/audio', { recursive: true });
 for (const c of cases) {
   const out = await synthesize(c.transcript, { style: STYLE, voice: 'Vindemiatrix' });

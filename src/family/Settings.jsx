@@ -242,11 +242,60 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
         </button>
       </div>
 
+      {h.partner && (
+        <>
+          <p className="section-title">{h.partner.name}</p>
+          <div className="card-f small">
+            <p style={{ marginTop: 0 }}>
+              Second Voice is offered to you by <b>{h.partner.name}</b>. They see totals and the types of scam calls, never
+              what was said, and never your family’s names or numbers.
+            </p>
+            <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+              <input
+                type="checkbox"
+                checked={h.partner.share}
+                onChange={async (e) => {
+                  await familyApi.update({ orgShare: e.target.checked }).catch(() => {});
+                  refresh();
+                }}
+              />
+              <span>
+                Share {h.elderName}’s safety status with {h.partner.name}: whether they checked in today and if they need
+                help.
+              </span>
+            </label>
+          </div>
+        </>
+      )}
+
+      <p className="section-title">Call Guard</p>
+      <div className="card-f small">
+        <p style={{ marginTop: 0 }}>
+          During a call on speaker, {h.elderName} can tap <b>Listen to my call</b>. Second Voice listens only while that
+          screen is open, saves nothing, and if it hears a scam it tells {h.elderName} to hang up.
+        </p>
+        <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <input
+            type="checkbox"
+            checked={h.guardSpeaks !== false}
+            onChange={async (e) => {
+              await familyApi.update({ guardSpeaks: e.target.checked }).catch(() => {});
+              refresh();
+            }}
+          />
+          <span>
+            Also speak to the caller, in their language: “This call sounds like a fraud. Police and banks never ask for money
+            or an OTP over the phone.”
+          </span>
+        </label>
+      </div>
+
       <p className="section-title">Privacy</p>
       <div className="card-f small">
         <p style={{ marginTop: 0 }}>
           You see a call’s details only when {h.elderName} says “yes, tell my family”. Otherwise you only see how many calls
-          were checked. Phone calls are never recorded, and {h.elderName}’s voice is used only to answer, never stored. Alerts
+          were checked. Phone calls are never recorded: Call Guard listens only while {h.elderName} has it open, and keeps
+          nothing. {h.elderName}’s voice is used only to answer, never stored. Alerts
           and check-ins are deleted after 30 days; your voice message stays until you delete it.
         </p>
         <button type="button" className="btn danger block" onClick={onSignOut}>

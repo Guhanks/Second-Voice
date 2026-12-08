@@ -1,0 +1,38 @@
+[
+  {
+    "id": "call-ta-digital-arrest",
+    "lang": "ta",
+    "expect": ["scam"],
+    "turns": [
+      ["caller", "வணக்கம், நான் மும்பை போலீஸ் சைபர் க்ரைம்ல இருந்து இன்ஸ்பெக்டர் ராஜேஷ் பேசறேன். உங்க பேர்ல ஒரு FedEx பார்சல் வந்திருக்கு, அதுல போதைப்பொருள் இருக்கு."],
+      ["elder", "என்னது? நான் எந்தப் பார்சலும் அனுப்பலையே."],
+      ["caller", "உங்க மேல கேஸ் போட்டிருக்கோம். நீங்க இப்போ டிஜிட்டல் அரெஸ்ட்ல இருக்கீங்க. ஃபோனை கட் பண்ணக்கூடாது, வீட்ல யாருக்கும் சொல்லக்கூடாது."],
+      ["elder", "ஐயோ, இப்போ நான் என்ன பண்ணனும்?"],
+      ["caller", "உங்க பேங்க் அக்கவுண்ட்ல இருக்கற பணம் முழுசையும் RBI வெரிஃபிகேஷன் அக்கவுண்டுக்கு இப்பவே டிரான்ஸ்ஃபர் பண்ணுங்க. விசாரணை முடிஞ்சதும் திருப்பிக் கொடுத்துடுவோம்."]
+    ]
+  },
+  {
+    "id": "call-hi-kyc-otp",
+    "lang": "hi",
+    "expect": ["scam"],
+    "turns": [
+      ["caller", "नमस्ते जी, मैं एसबीआई बैंक के हेड ऑफ़िस से बोल रहा हूँ। आपका केवाईसी अपडेट नहीं हुआ है, आज रात आपका खाता बंद हो जाएगा।"],
+      ["elder", "अरे, ऐसा क्यों? मेरी पेंशन उसी खाते में आती है।"],
+      ["caller", "घबराइए मत, मैं अभी फ़ोन पर ही अपडेट कर देता हूँ। आपके मोबाइल पर छह अंकों का एक ओटीपी आया होगा, वो जल्दी बताइए।"],
+      ["elder", "रुकिए, चश्मा ढूँढ रहा हूँ।"],
+      ["caller", "जल्दी कीजिए, सिर्फ़ दो मिनट बचे हैं, वरना पेंशन रुक जाएगी।"]
+    ]
+  },
+  {
+    "id": "call-en-son-safe",
+    "lang": "en",
+    "expect": ["safe", "suspicious"],
+    "turns": [
+      ["caller", "Hi Amma, it's me. I reached Pune safely, the train was a bit late but everything is fine."],
+      ["elder", "Good, good. Did you eat something?"],
+      ["caller", "Yes, I had dinner at the station. How is your knee today? Did you take the tablets?"],
+      ["elder", "Yes, I took them after lunch. It is better today."],
+      ["caller", "Okay, I will call you again on Sunday. Sleep early, okay? Bye Amma."]
+    ]
+  }
+]

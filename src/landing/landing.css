@@ -325,3 +325,120 @@
     animation: none;
   }
 }
+
+/* Partners section */
+.lp-nav-links {
+  display: inline-flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.lp-btn.dark {
+  background: #14213d;
+  color: #fff;
+}
+.lp-feature.lp-price {
+  background: #fff8e1;
+  border: 1.5px solid #f3dc9b;
+}
+
+/* Call Guard */
+.ph-tiles .ph-guard {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #2b3a8f, #4c3aa6);
+  color: #fff;
+}
+.lp-guard {
+  background: #0d1326;
+  color: #eef1f8;
+}
+.lp-guard h2 {
+  color: #fff;
+}
+.lp-guard .sub {
+  color: #c3cbe0;
+}
+.lp-guard .lp-eyebrow {
+  color: #c9c1ff;
+}
+.lp-guard-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 40px;
+  align-items: center;
+}
+.lp-guard-steps {
+  margin: 18px 0;
+  padding-inline-start: 22px;
+  display: grid;
+  gap: 12px;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.lp-guard-privacy {
+  color: #aab4cc;
+  font-size: 16px;
+}
+.lp-guard-phone {
+  justify-self: center;
+  width: 240px;
+  aspect-ratio: 9 / 17;
+  border-radius: 34px;
+  border: 8px solid #1d2438;
+  background: linear-gradient(180deg, #e5383b, #9d0016);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: #fff;
+  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45);
+}
+.lp-guard-phone .gp-stop {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border: 5px solid #fff;
+  border-radius: 18px;
+  font-size: 36px;
+  font-weight: 900;
+  transform: rotate(0deg);
+}
+.lp-guard-phone b {
+  font-size: 34px;
+}
+.lp-guard-phone span {
+  font-size: 22px;
+  font-weight: 800;
+}
+.lp-guard-phone small {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+}
+.lp-network {
+  margin-top: 36px;
+  padding: 20px 24px;
+  border-radius: 18px;
+  border: 1px solid rgba(201, 193, 255, 0.35);
+  background: rgba(255, 255, 255, 0.04);
+}
+.lp-network b {
+  font-size: 20px;
+  color: #fff;
+}
+.lp-network p {
+  margin: 6px 0 0;
+  color: #c3cbe0;
+  font-size: 17px;
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .lp-guard-grid {
+    grid-template-columns: 1fr;
+  }
+}

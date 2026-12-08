@@ -88,13 +88,13 @@ export function markCloudSpeechDown() {
   setTimeout(() => (cloud = null), 60000);
 }
 
-const LISTEN_TIMEOUT = { describe: 32000, yesno: 18000, checkin: 24000 };
+const LISTEN_TIMEOUT = { describe: 32000, yesno: 18000, checkin: 24000, callguard: 25000 };
 
 /**
  * Send recorded WAV to /api/listen. Never throws except on abort.
  * @returns {Promise<{ok:true, body:object} | {ok:false, error:string, status?:number}>}
  */
-export async function listenAudio(wav, { mode = 'describe', lang, question, signal } = {}) {
+export async function listenAudio(wav, { mode = 'describe', lang, question, context, signal } = {}) {
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal?.addEventListener('abort', onAbort);
@@ -102,6 +102,7 @@ export async function listenAudio(wav, { mode = 'describe', lang, question, sign
   const qs = new URLSearchParams({ mode });
   if (lang) qs.set('lang', lang);
   if (question) qs.set('q', question.slice(0, 300));
+  if (context) qs.set('ctx', context.slice(0, 600)); // Call Guard: notes on the call so far
   try {
     const res = await fetch(`/api/listen?${qs}`, {
       method: 'POST',
@@ -136,6 +137,7 @@ export async function sendAlert({ settings, verdict, transcript, language }) {
     },
     transcript: transcript || '',
     language,
+    live: verdict.live === true, // Call Guard: heard during the call
     chatId: settings.chatId?.trim() || undefined,
     elderName: settings.elderName,
   };

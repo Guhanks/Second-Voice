@@ -12,7 +12,9 @@ const call = (path, opts = {}) => api(path, { ...opts, token: familyToken() });
 export const familyApi = {
   createHousehold: (body) => api('/api/family/household', { method: 'POST', body }),
   join: (body) => api('/api/family/join', { method: 'POST', body }),
-  demo: () => api('/api/family/demo', { method: 'POST', body: {} }),
+  demo: (orgCode) => api('/api/family/demo', { method: 'POST', body: orgCode ? { orgCode } : {} }),
+  /** Opened from a partner's enrollment link: who is offering Second Voice. */
+  partner: (code) => api(`/api/partner/code/${encodeURIComponent(code)}`),
   state: () => call('/api/family/state'),
   update: (body) => call('/api/family/household', { method: 'PATCH', body }),
   pairCode: () => call('/api/family/pair-code', { method: 'POST' }),
@@ -22,6 +24,9 @@ export const familyApi = {
   mark: (id, status) => call(`/api/family/alerts/${encodeURIComponent(id)}/${status}`, { method: 'POST' }),
   reply: (id, text) => call(id ? `/api/family/alerts/${encodeURIComponent(id)}/reply` : '/api/family/reply', { method: 'POST', body: { text } }),
   report: (id) => call(`/api/family/alerts/${encodeURIComponent(id)}/report`),
+  /** Scam Number Network: flag the number that called, or check one. */
+  reportNumber: (number, scamType) => call('/api/family/numbers', { method: 'POST', body: { number, scamType } }),
+  checkNumber: (number) => call(`/api/family/numbers/check?n=${encodeURIComponent(number)}`),
   uploadVoice: (blob) => call('/api/family/voice', { method: 'PUT', raw: blob, type: blob.type.split(';')[0], timeoutMs: 30000 }),
   deleteVoice: () => call('/api/family/voice', { method: 'DELETE' }),
   voiceUrl: () => `/api/family/voice?token=${encodeURIComponent(familyToken() || '')}&t=${Date.now()}`,

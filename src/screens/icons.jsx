@@ -155,3 +155,13 @@ export function HeartIcon({ className = 'icon' }) {
     </svg>
   );
 }
+
+/** A phone handset with sound waves: "listen to my call". */
+export function CallGuardIcon({ className = 'icon' }) {
+  return (
+    <svg className={className} {...base}>
+      <path d="M17 15.6v2.4a1.6 1.6 0 0 1-1.8 1.6 15.8 15.8 0 0 1-6.9-2.5 15.6 15.6 0 0 1-4.8-4.8A15.8 15.8 0 0 1 1 5.4 1.6 1.6 0 0 1 2.6 3.6H5a1.6 1.6 0 0 1 1.6 1.4c.1.8.3 1.5.6 2.2a1.6 1.6 0 0 1-.4 1.7l-1 1a12.8 12.8 0 0 0 4.8 4.8l1-1a1.6 1.6 0 0 1 1.7-.4c.7.3 1.4.5 2.2.6a1.6 1.6 0 0 1 1.5 1.7z" fill="currentColor" />
+      <path d="M15 2.5a6.5 6.5 0 0 1 6.5 6.5M15 6a3 3 0 0 1 3 3" {...stroke} />
+    </svg>
+  );
+}

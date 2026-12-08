@@ -1,11 +1,13 @@
-// POST /api/listen?mode=describe|yesno&lang=<hint>&q=<question>
+// POST /api/listen?mode=describe|yesno|checkin|callguard&lang=<hint>&q=<question>&ctx=<notes>
 // Body: the user's voice as 16 kHz mono WAV (audio/wav), recorded in the browser.
 // One Gemini call hears the audio directly: it transcribes, detects the language
 // from the speech itself (no one has to pick a language), judges clarity, and,
 // in describe mode, returns the scam verdict. Nothing is stored.
+// callguard: a few seconds of a live speakerphone call (both voices), judged
+// against notes from the earlier part of the same call (`ctx`, kept by the phone).
 import { LANGS, LANG_CODES, isLang } from '../src/lib/languages.js';
 import { parseYesNo } from '../src/lib/yesno.js';
-import { AUDIO_ADDENDUM, CHECKIN_PROMPT, SYSTEM_PROMPT, YESNO_PROMPT } from './prompt.js';
+import { AUDIO_ADDENDUM, CALLGUARD_PROMPT, CHECKIN_PROMPT, SYSTEM_PROMPT, YESNO_PROMPT } from './prompt.js';
 import { fail, generateJson } from './gemini.js';
 import { VERDICT_PROPS, applyAuthorityFloor, isVerdict } from './analyze.js';
 
@@ -52,6 +54,26 @@ const CHECKIN_SCHEMA = {
   propertyOrdering: CHECKIN_KEYS,
 };
 
+const GUARD_KEYS = [
+  'transcript', 'clarity', 'caller_language', 'elder_language', 'caller_claims', 'caller_wants',
+  'risk', 'scam_type', 'reason', 'summary', 'spoken_reply', 'reply_language',
+];
+const CALLGUARD_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    transcript: { type: 'STRING' },
+    clarity: { type: 'STRING', enum: ['clear', 'unclear'] },
+    caller_language: { type: 'STRING', enum: LANG_CODES },
+    elder_language: { type: 'STRING', enum: LANG_CODES },
+    caller_claims: { type: 'STRING' },
+    caller_wants: { type: 'STRING' },
+    ...VERDICT_PROPS,
+  },
+  required: GUARD_KEYS,
+  propertyOrdering: GUARD_KEYS,
+};
+export const MAX_GUARD_NOTES = 600;
+
 /** A real RIFF/WAVE file, not arbitrary bytes. */
 export function isWav(buf) {
   return (
@@ -71,7 +93,7 @@ export async function listen({ audio, params } = {}) {
   if (audio.length > MAX_AUDIO_BYTES) return fail(413, 'audio_too_long');
   if (audio.length < MIN_AUDIO_BYTES) return fail(400, 'audio_too_short');
 
-  const mode = ['yesno', 'checkin'].includes(get('mode')) ? get('mode') : 'describe';
+  const mode = ['yesno', 'checkin', 'callguard'].includes(get('mode')) ? get('mode') : 'describe';
   const hint = isLang(get('lang')) ? get('lang') : null;
   const inline = { inlineData: { mimeType: 'audio/wav', data: audio.toString('base64') } };
 
@@ -115,6 +137,8 @@ export async function listen({ audio, params } = {}) {
     return { status: 200, body: v };
   }
 
+  if (mode === 'callguard') return callGuard(inline, hint, String(get('ctx') || '').slice(0, MAX_GUARD_NOTES));
+
   const out = await generateJson({
     tag: 'listen:describe',
     system: SYSTEM_PROMPT + AUDIO_ADDENDUM,
@@ -133,5 +157,33 @@ export async function listen({ audio, params } = {}) {
   if (!isLang(v.language)) v.language = hint || 'en';
   if (!isLang(v.reply_language)) v.reply_language = v.language;
   if (!v.transcript.trim()) v.clarity = 'unclear';
+  return { status: 200, body: v.clarity === 'clear' ? applyAuthorityFloor(v, v.transcript) : v };
+}
+
+async function callGuard(inline, hint, notes) {
+  const out = await generateJson({
+    tag: 'listen:callguard',
+    system: CALLGUARD_PROMPT,
+    parts: [
+      { text: `Elder's language hint (may be wrong): ${hint ? `${hint} (${LANGS[hint].name})` : 'none'}` },
+      // The notes are the app's own summary of earlier audio: still call content, so fenced.
+      { text: `<earlier_notes>\n${notes || 'This is the start of the recording.'}\n</earlier_notes>` },
+      inline,
+    ],
+    schema: CALLGUARD_SCHEMA,
+    validate: (v) => isVerdict(v) && typeof v.transcript === 'string' && ['clear', 'unclear'].includes(v.clarity),
+    // The call is live: a slow answer is worth less than the next window. Total under the client's 25 s.
+    firstTimeoutMs: 12000,
+    laterTimeoutMs: 9000,
+  });
+  if (out.status !== 200) return out;
+  const v = out.body;
+  if (!isLang(v.elder_language)) v.elder_language = hint || 'en';
+  if (!isLang(v.caller_language)) v.caller_language = v.elder_language;
+  if (!isLang(v.reply_language)) v.reply_language = v.elder_language;
+  for (const k of ['caller_claims', 'caller_wants', 'summary', 'reason']) v[k] = String(v[k] || '').slice(0, 400);
+  if (!v.transcript.trim()) v.clarity = 'unclear';
+  // Too little heard to act on: never tell a caller off (or the elder to hang up) on a guess.
+  if (v.clarity !== 'clear' && v.risk === 'scam') v.risk = 'suspicious';
   return { status: 200, body: v.clarity === 'clear' ? applyAuthorityFloor(v, v.transcript) : v };
 }

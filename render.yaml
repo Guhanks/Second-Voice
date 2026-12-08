@@ -1,0 +1,24 @@
+# One-click deploy on Render's free plan (https://render.com/docs/blueprint-spec).
+# Runs the same Dockerfile as `docker compose up`, with no code changes.
+# Free plan: sleeps after 15 min idle (first visit then takes ~1 min) and the disk
+# is temporary, so households reset on restart. "See a demo family" rebuilds one.
+services:
+  - type: web
+    name: second-voice
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "3000"
+      # Secrets: Render asks for these when you create the Blueprint. Never commit them.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: https://github.com/Guhanks/Second-Voice

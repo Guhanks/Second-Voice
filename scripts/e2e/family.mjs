@@ -1,0 +1,119 @@
+// Two-sided test: the Family app and the elder's phone, against the real server.
+// Family onboarding -> QR pairing -> elder scam check (demo case, long-press) -> consent
+// -> live alert on the family phone -> complaint draft (1930 stays disabled) -> family
+// reply spoken on the elder phone -> daily check-in -> story (needs the Gemini key).
+// Run: npm run build && node --env-file=.env server/index.js   (then, in another terminal)
+//      node scripts/e2e/family.mjs
+import { BASE, OUT, check, failed, launch, sleep, tab } from './cdp.mjs';
+
+const browser = await launch({ port: 9336 });
+const T = (url, opts) => tab(browser, url, opts);
+
+try {
+  // ---- Landing
+  const L = await T(`${BASE}/`);
+  check('landing page renders', await L.until(`!!document.querySelector('.lp-hero h1')`));
+  await L.shot('landing');
+  L.close();
+
+  // ---- Family onboarding
+  const F = await T(`${BASE}/family`);
+  check('family welcome', await F.until(`!!document.querySelector('.hero-f')`));
+  await F.shot('fam-welcome');
+  await F.clickText('button', 'Set up for my parent');
+  await F.until(`!!document.querySelector('form.card-f')`);
+  const inputs = await F.js(`document.querySelectorAll('form.card-f input').length`);
+  await F.js(`(()=>{const v=['Priya','98765 43210','Appa','98765 01234']; const ins=[...document.querySelectorAll('form.card-f input')]; const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; ins.forEach((e,i)=>{set.call(e,v[i]); e.dispatchEvent(new Event('input',{bubbles:true}))}); const s=document.querySelector('form.card-f select'); const ss=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; ss.call(s,'ta'); s.dispatchEvent(new Event('change',{bubbles:true})); return true})()`);
+  await F.shot('fam-form');
+  await F.click('form.card-f button[type=submit]');
+  check('household created, QR shown', await F.until(`!!document.querySelector('.qr-box img') && !!document.querySelector('.pair-code')`), `${inputs} inputs`);
+  const code = await F.js(`document.querySelector('.pair-code').textContent.trim()`);
+  check('pair code looks right', /^[2-9A-HJ-NP-Z]{6}$/.test(code), code);
+  await F.shot('fam-connect-qr');
+
+  // ---- Elder phone scans the QR
+  const E = await T(`${BASE}/app?pair=${code}`);
+  check('elder phone paired from QR link', await E.until(`!!document.querySelector('.paired-check')`));
+  await E.shot('elder-paired');
+  await E.click('.done-btn');
+  check('elder home shows "protected by Priya" (in Tamil)', await E.until(`(document.querySelector('.protected')||{}).textContent?.includes('Priya')`));
+  check('elder home has check-in, call and stories tiles', await E.js(`['.tile.checkin','.tile.call','.tile.stories'].every(s=>document.querySelector(s))`));
+  await E.shot('elder-home');
+
+  // Family side notices the phone
+  check('family app sees the phone connect', await F.until(`document.body.textContent.includes('phone is connected')`, 12000));
+  check('moves on to alerts step', await F.until(`document.body.textContent.includes('Get alerts on this phone')`, 8000));
+  await F.clickText('button', 'Go to my dashboard');
+  check('family dashboard', await F.until(`!!document.querySelector('.elder-hero')`));
+  await F.shot('fam-dashboard-empty');
+
+  // ---- Elder: scam check (demo case, long-press), says yes to telling Priya
+  await E.js(`(()=>{const b=document.querySelector('.big-btn'); b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); return true})()`);
+  await sleep(1700);
+  await E.js(`document.querySelector('.big-btn').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))`);
+  check('elder gets the Tamil scam verdict', await E.until(`(document.querySelector('.verdict')||{}).textContent==='மோசடி!'`, 40000));
+  check('consent asked', await E.until(`!!document.querySelector('.answer.yes')`, 60000));
+  await E.shot('elder-consent');
+  await E.click('.answer.yes');
+  check('elder: alert delivered (live to family)', await E.until(`!!document.querySelector('.alert-card.status.ok')`, 20000));
+  await E.shot('elder-sent');
+
+  // ---- Family: live alert arrives
+  check('family: live toast / banner for the alert', await F.until(`!!document.querySelector('.urgent')`, 15000));
+  await F.shot('fam-alert-banner');
+  await F.click('.urgent');
+  check('family: alert detail opens', await F.until(`!!document.querySelector('.risk-hero')`, 8000));
+  check('alert shows the elder’s own Tamil words', await F.until(`(document.querySelector('.quote')||{}).textContent?.includes('போலீஸ்')`, 8000));
+  check('1930 call button is disabled during testing', await F.js(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('disabled during testing') && b.disabled)`));
+  await F.clickText('button', 'Prepare the complaint');
+  check('1930 complaint draft generated', await F.until(`(document.querySelector('.report-text')||{}).textContent?.includes('Category:')`, 8000));
+  await F.shot('fam-alert-detail');
+
+  // Family replies; elder hears it
+  await F.js(`document.querySelector('.chip').click()`);
+  check('family reply sent', await F.until(`document.body.textContent.includes('hearing it now') || document.body.textContent.includes('will hear it')`, 8000));
+  check('elder phone shows the family message', await E.until(`!!document.querySelector('.family-message')`, 15000));
+  await E.shot('elder-family-message');
+  await E.click('.family-message');
+  await E.click('.done-btn');
+
+  // ---- Elder: daily check-in by button
+  await E.until(`!!document.querySelector('.tile.checkin')`, 15000);
+  await E.click('.tile.checkin');
+  check('check-in question with three big answers', await E.until(`document.querySelectorAll('.choice').length===3`, 20000));
+  await E.shot('elder-checkin');
+  await E.click('.choice.well');
+  check('elder home shows "checked in"', await E.until(`!!document.querySelector('.tile.done')`, 40000));
+  await F.go(`${BASE}/family`);
+  check('family sees today’s check-in', await F.until(`document.body.textContent.includes('Feeling well')`, 10000));
+  await F.shot('fam-dashboard');
+
+  // ---- Stories (needs the Gemini key; generated once, then cached)
+  await E.click('.tile.stories');
+  const storyOk = await E.until(`!!document.querySelector('.story-title')`, 50000);
+  check('story time: a story in Tamil', storyOk && (await E.js(`/[\\u0B80-\\u0BFF]/.test(document.querySelector('.story-text')?.textContent||'')`)), await E.js(`document.querySelector('.story-title')?.textContent||document.querySelector('.caption')?.textContent`));
+  await E.shot('elder-story');
+  await E.click('.corner-btn');
+
+  // ---- Settings & guide render
+  await F.go(`${BASE}/family/settings`);
+  check('settings render', await F.until(`document.body.textContent.includes('Your voice for Appa')`));
+  await F.shot('fam-settings');
+  await F.go(`${BASE}/family/library`);
+  check('scam guide renders', await F.until(`document.querySelectorAll('.lib-card').length===8`));
+  const I = await T(`${BASE}/impact`);
+  check('impact page renders', await I.until(`!!document.querySelector('.lp-numbers')`, 8000));
+  await I.shot('impact');
+
+  const errs = [...(await F.errors()), ...(await E.errors())];
+  check('no JavaScript errors', errs.length === 0, errs.join(' | '));
+  console.log(`
+Screenshots in ${OUT}`);
+  console.log(failed() ? `${failed()} FAILED` : 'ALL TWO-SIDED CHECKS PASSED');
+} catch (e) {
+  console.log('E2E ERROR', e);
+  check('no crash', false);
+} finally {
+  browser.kill();
+  process.exit(failed() ? 1 : 0);
+}

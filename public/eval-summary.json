@@ -1,0 +1,27 @@
+{
+ "runAt": "2026-12-08T04:38:35.320Z",
+ "text": {
+  "cases": 36,
+  "scams": 20,
+  "missed": 0,
+  "caught": 20,
+  "careful": 0,
+  "legit": 16,
+  "falseAlarms": 0,
+  "languages": 13,
+  "medianSeconds": 4.6,
+  "rupeesPerCheck": 0.139
+ },
+ "audio": {
+  "cases": 12,
+  "scams": 8,
+  "missed": 0,
+  "caught": 8,
+  "careful": 0,
+  "legit": 4,
+  "falseAlarms": 0,
+  "languages": 5,
+  "medianSeconds": 4,
+  "rupeesPerCheck": 0.104
+ }
+}

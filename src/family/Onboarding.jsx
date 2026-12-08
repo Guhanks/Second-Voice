@@ -1,6 +1,6 @@
 // First run of the Family app: who you are, who you're protecting, connect
 // their phone, turn on alerts. About two minutes.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LANGS, LANG_CODES } from '../lib/languages.js';
 import { familyApi } from '../lib/familyApi.js';
 import { Icon } from './ui.jsx';
@@ -17,16 +17,32 @@ export default function Onboarding({ onSignedIn, onDone }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const idx = STEPS.indexOf(step);
 
+  // Opened from a partner's enrollment link (/family?org=CODE): a bank, care home...
+  const orgCode = new URLSearchParams(window.location.search).get('org') || '';
+  const [partner, setPartner] = useState(null); // { name, kind } | { invalid: true }
+  const [orgShare, setOrgShare] = useState(true);
+  useEffect(() => {
+    if (!orgCode) return;
+    familyApi.partner(orgCode).then(setPartner, () => setPartner({ invalid: true }));
+  }, [orgCode]);
+  const withPartner = partner?.name ? orgCode : undefined;
+
   async function create(e) {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const out = await familyApi.createHousehold(form);
+      const out = await familyApi.createHousehold({ ...form, orgCode: withPartner, orgShare });
       onSignedIn(out.token);
       setStep('connect');
     } catch (err) {
-      setError(err.code === 'names_required' ? 'Please fill in both names.' : 'Could not reach Second Voice. Check the connection and try again.');
+      setError(
+        err.code === 'names_required'
+          ? 'Please fill in both names.'
+          : err.code === 'partner_code_invalid'
+            ? 'This enrollment link has expired. Please ask for a new link.'
+            : 'Could not reach Second Voice. Check the connection and try again.',
+      );
     } finally {
       setBusy(false);
     }
@@ -45,6 +61,20 @@ export default function Onboarding({ onSignedIn, onDone }) {
             <span key={s} className={i < idx ? 'on' : ''} />
           ))}
         </div>
+      )}
+
+      {partner?.name && step !== 'connect' && step !== 'alerts' && (
+        <div className="card-f partner-banner">
+          <Icon name="shield" />
+          <span>
+            <b>Offered free by {partner.name}</b>
+            <br />
+            <span className="muted small">Your parent is protected by Second Voice through {partner.name}.</span>
+          </span>
+        </div>
+      )}
+      {partner?.invalid && step === 'welcome' && (
+        <p className="muted small">This enrollment link has expired. You can still set up Second Voice yourself, for free.</p>
       )}
 
       {step === 'welcome' && (
@@ -108,7 +138,7 @@ export default function Onboarding({ onSignedIn, onDone }) {
               setBusy(true);
               setError('');
               try {
-                const out = await familyApi.demo();
+                const out = await familyApi.demo(withPartner);
                 onSignedIn(out.token);
                 onDone();
               } catch {
@@ -160,6 +190,15 @@ export default function Onboarding({ onSignedIn, onDone }) {
             <input value={form.elderPhone} onChange={set('elderPhone')} placeholder="98765 01234" inputMode="tel" />
             <small>For the “Call {form.elderName || 'them'} now” button in alerts.</small>
           </label>
+          {partner?.name && (
+            <label className="row small share-consent">
+              <input type="checkbox" checked={orgShare} onChange={(e) => setOrgShare(e.target.checked)} />
+              <span>
+                Let {partner.name} see {form.elderName || 'my parent'}’s safety status: whether they checked in today and if they
+                need help. <span className="muted">Never what was said on a call. You can turn this off any time.</span>
+              </span>
+            </label>
+          )}
           {error && <p className="error-msg">{error}</p>}
           <button type="submit" className="btn primary block" disabled={busy}>
             {busy ? 'Creating…' : 'Continue'}

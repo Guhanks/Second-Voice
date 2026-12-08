@@ -210,6 +210,7 @@ export async function runSession(io, { settings, demoCase }) {
   if (!demoCase)
     io.reportCheck?.({
       risk: verdict.risk,
+      scamType: verdict.scam_type, // the kind of scam only, for partner trends; never the words
       language: lang,
       source: verdict.source,
       latencyMs: checkStarted ? Math.round(performance.now() - checkStarted) : undefined,
@@ -225,6 +226,18 @@ export async function runSession(io, { settings, demoCase }) {
   await say(verdict.spoken_reply);
   if (signal.aborted) return;
 
+  await afterVerdict(io, { settings, verdict, transcript, lang, demoCase, checkId });
+}
+
+/**
+ * After the verdict has been spoken: offer to tell the family (only on a clear
+ * yes), then the family's recorded voice for a scam, then "press the button
+ * whenever you need me". Shared by the normal check and Call Guard.
+ */
+export async function afterVerdict(io, { settings, verdict, transcript, lang, demoCase = null, checkId }) {
+  const { signal } = io;
+  const say = (text) => io.say(text, lang);
+  const name = settings.contactName?.trim() || (demoCase ? 'Priya' : '');
   // 3. Family alert, only on spoken (or tapped) consent -----------------------
   let heardFamily = false;
   if (name && verdict.risk !== 'safe') {
@@ -238,7 +251,7 @@ export async function runSession(io, { settings, demoCase }) {
       const notSent = t(lang, 'notSent', { name });
       if (res.ok) {
         io.setAlert({ status: 'sent', message: sent });
-        updateCheck(checkId, { alerted: true });
+        if (checkId) updateCheck(checkId, { alerted: true });
         markAlertSent();
         await say(sent);
         // Paired phones get family replies live from the Family app (App.jsx).

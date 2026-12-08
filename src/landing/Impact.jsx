@@ -7,11 +7,13 @@ import { api } from '../lib/http.js';
 export default function Impact() {
   const [s, setS] = useState(null);
   const [error, setError] = useState(false);
+  const [evalSum, setEvalSum] = useState(null);
 
   useEffect(() => {
     document.title = 'Second Voice: impact';
     const load = () => api('/api/impact').then(setS).catch(() => setError(true));
     load();
+    api('/eval-summary.json').then(setEvalSum).catch(() => {});
     const id = setInterval(load, 15000);
     return () => clearInterval(id);
   }, []);
@@ -61,6 +63,14 @@ export default function Impact() {
                   <b>{s.medianReplyMinutes != null ? `${s.medianReplyMinutes} min` : '–'}</b>
                   <span>median time for family to respond ({s.alertsAnswered} answered)</span>
                 </div>
+                <div>
+                  <b>{s.liveCatches ?? 0}</b>
+                  <span>scams stopped by Call Guard while the call was still on</span>
+                </div>
+                <div>
+                  <b>{s.network?.numbers ?? 0}</b>
+                  <span>scam numbers flagged for everyone ({s.network?.families ?? 0} families reporting)</span>
+                </div>
               </div>
               <h2 style={{ marginTop: 40, fontSize: 26 }}>Languages</h2>
               <div className="lp-langs">
@@ -70,6 +80,43 @@ export default function Impact() {
                     {LANGS[code]?.native || code} · {Math.round((n / Math.max(1, total)) * 100)}%
                   </span>
                 ))}
+              </div>
+            </>
+          )}
+          {evalSum?.text && (
+            <>
+              <h2 style={{ marginTop: 40, fontSize: 26 }}>How we test</h2>
+              <p className="sub">
+                {evalSum.text.cases} test calls in {evalSum.text.languages} languages
+                {evalSum.audio ? `, plus ${evalSum.audio.cases} recorded voice clips (half with background noise)` : ''}, run through the
+                real system on {new Date(evalSum.runAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}. Written by us and
+                voiced by AI: real elderly voices are the next test.
+              </p>
+              <div className="lp-numbers">
+                <div>
+                  <b>
+                    {evalSum.text.missed} / {evalSum.text.scams}
+                  </b>
+                  <span>scams missed (rated “safe”)</span>
+                </div>
+                <div>
+                  <b>
+                    {evalSum.text.falseAlarms} / {evalSum.text.legit}
+                  </b>
+                  <span>genuine calls wrongly called a scam</span>
+                </div>
+                <div>
+                  <b>{evalSum.text.rupeesPerCheck != null ? `₹${evalSum.text.rupeesPerCheck}` : '–'}</b>
+                  <span>AI cost per check at Google’s paid price</span>
+                </div>
+                {evalSum.audio && (
+                  <div>
+                    <b>
+                      {evalSum.audio.missed} / {evalSum.audio.scams}
+                    </b>
+                    <span>scams missed in recorded voice clips</span>
+                  </div>
+                )}
               </div>
             </>
           )}

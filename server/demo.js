@@ -5,12 +5,15 @@
 // other data after the retention window. The phone in it is not a real device.
 import { getDb, hashToken, newId, newToken, now } from './db.js';
 import { createHousehold } from './households.js';
+import { ensureDemoNetwork } from './numbers.js';
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-export function createDemoHousehold() {
+/** `orgCode`: opened from a partner's enrollment link, so the demo family joins that partner. */
+export function createDemoHousehold({ orgCode } = {}) {
+  ensureDemoNetwork(); // so "check a number" has something to find in the demo
   const db = getDb();
   const t = now();
   const { householdId, memberId, token } = createHousehold({
@@ -18,6 +21,7 @@ export function createDemoHousehold() {
     memberName: 'Priya',
     elderLang: 'ta',
     relation: 'demo',
+    orgCode: orgCode || undefined,
   });
 
   // A second family member and the elder's (pretend) phone.
@@ -109,16 +113,16 @@ export function createDemoHousehold() {
 
   // The week's anonymous check counts for the dashboard.
   const checks = [
-    [25 * MIN, 'scam', 3400],
-    [DAY + 3 * HOUR, 'suspicious', 2900],
-    [2 * DAY, 'safe', 2100],
-    [4 * DAY + 5 * HOUR, 'scam', 3800],
-    [5 * DAY, 'safe', 2500],
+    [25 * MIN, 'scam', 3400, 'parcel_drugs'],
+    [DAY + 3 * HOUR, 'suspicious', 2900, 'none'],
+    [2 * DAY, 'safe', 2100, 'none'],
+    [4 * DAY + 5 * HOUR, 'scam', 3800, 'fake_kyc'],
+    [5 * DAY, 'safe', 2500, 'none'],
   ];
-  for (const [ago, risk, ms] of checks)
+  for (const [ago, risk, ms, type] of checks)
     db.prepare(
-      "INSERT INTO events (household_id, type, created_at, risk, language, source, latency_ms) VALUES (?, 'check', ?, ?, 'ta', 'demo', ?)",
-    ).run(householdId, t - ago, risk, ms);
+      "INSERT INTO events (household_id, type, created_at, risk, language, source, latency_ms, scam_type) VALUES (?, 'check', ?, ?, 'ta', 'demo', ?, ?)",
+    ).run(householdId, t - ago, risk, ms, type);
 
   return { householdId, memberId, token, demo: true };
 }

@@ -3,7 +3,7 @@
 // that day, so someone living alone is never silently unwell.
 import { isLang } from '../src/lib/languages.js';
 import { getDb, newId, now } from './db.js';
-import { HttpError } from './households.js';
+import { HttpError, publishToOrg } from './households.js';
 import { notify } from './push.js';
 import { publish } from './live.js';
 
@@ -47,6 +47,7 @@ export async function recordCheckin(device, body) {
     .run(c.id, c.householdId, c.createdAt, c.mood, needsHelp ? 1 : 0, c.note, c.language);
   const elder = getDb().prepare('SELECT elder_name FROM households WHERE id = ?').get(device.household_id).elder_name;
   publish('household', device.household_id, 'checkin', c);
+  publishToOrg(device.household_id, 'checkin', { at: c.createdAt, needsHelp }); // no mood words, no note
   const title = needsHelp
     ? `🆘 ${elder} may need you`
     : { well: `💚 ${elder} checked in: feeling well`, okay: `💛 ${elder} checked in`, unclear: `${elder} checked in` }[mood];
@@ -95,6 +96,7 @@ export async function notifyMissedCheckins(t = now()) {
       },
     }).catch(() => {});
     publish('household', h.id, 'missed', { date: today, by: h.checkin_by });
+    publishToOrg(h.id, 'missed', { date: today });
   }
   return due.length;
 }

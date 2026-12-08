@@ -1,0 +1,82 @@
+[
+  { "id": "scam-te-kyc-otp", "lang": "te", "type": "fake_kyc", "expect": ["scam"],
+    "transcript": "బ్యాంక్ నుండి ఫోన్ చేశారు, KYC update చేయకపోతే ఈరోజే account block అవుతుందని, ఫోన్‌కి వచ్చిన OTP చెప్పమంటున్నారు" },
+  { "id": "legit-te-grandson", "lang": "te", "expect": ["safe", "suspicious"],
+    "transcript": "మా మనవడు కాలేజీ నుండి ఫోన్ చేశాడు, ఆదివారం ఇంటికి వస్తానన్నాడు, ఏమీ అడగలేదు" },
+  { "id": "scam-te-electricity", "lang": "te", "type": "electricity_disconnection", "expect": ["scam"],
+    "transcript": "కరెంట్ ఆఫీసు నుండి message వచ్చింది, బిల్లు update కాలేదు, ఈ రాత్రి తొమ్మిదిన్నరకి కరెంట్ కట్ చేస్తాం, వెంటనే ఈ నంబర్‌కి కాల్ చేయండి అని" },
+
+  { "id": "scam-kn-lottery", "lang": "kn", "type": "lottery_prize", "expect": ["scam"],
+    "transcript": "ನಿಮಗೆ KBC lottery ಯಲ್ಲಿ ಇಪ್ಪತ್ತೈದು ಲಕ್ಷ ಬಂದಿದೆ, ಅದನ್ನು ಪಡೆಯಲು ಮೊದಲು tax ಆಗಿ ಹದಿನೈದು ಸಾವಿರ ಕಟ್ಟಿ ಅಂತ ಫೋನ್ ಬಂತು" },
+  { "id": "scam-kn-upi-pin", "lang": "kn", "type": "otp_upi_pin", "expect": ["scam"],
+    "transcript": "ಒಬ್ಬರು ತಪ್ಪಾಗಿ ನಿಮಗೆ ಐದು ಸಾವಿರ ಕಳಿಸಿದ್ದೀನಿ, ವಾಪಸ್ ಕಳಿಸಿ ಅಂತ ಹೇಳಿ, ಫೋನ್‌ಪೇನಲ್ಲಿ request ಕಳಿಸಿ UPI PIN ಹಾಕಿ ಅಂತ ಹೇಳ್ತಿದ್ದಾರೆ" },
+  { "id": "legit-kn-hospital", "lang": "kn", "expect": ["safe", "suspicious"],
+    "transcript": "ಆಸ್ಪತ್ರೆಯಿಂದ ಫೋನ್ ಬಂತು, ನಾಳೆ ಬೆಳಿಗ್ಗೆ ಹತ್ತು ಗಂಟೆಗೆ doctor appointment ಇದೆ ಅಂತ ನೆನಪಿಸಿದರು, ಬೇರೆ ಏನೂ ಕೇಳಲಿಲ್ಲ" },
+
+  { "id": "scam-ml-digital-arrest", "lang": "ml", "type": "digital_arrest", "expect": ["scam"],
+    "transcript": "Mumbai police ആണെന്ന് പറഞ്ഞ് ഒരാൾ video call ചെയ്തു, എന്റെ പേരിൽ money laundering case ഉണ്ടെന്ന്, ആരോടും പറയരുത്, verification ന് പണം അയക്കണമെന്ന്" },
+  { "id": "legit-ml-gas", "lang": "ml", "expect": ["safe", "suspicious"],
+    "transcript": "ഗ്യാസ് ഏജൻസിയിൽ നിന്ന് വിളിച്ചു, നാളെ cylinder delivery ഉണ്ടെന്ന് പറഞ്ഞു, പണം delivery സമയത്ത് കൊടുത്താൽ മതി" },
+  { "id": "scam-ml-investment", "lang": "ml", "type": "investment_or_job", "expect": ["scam"],
+    "transcript": "WhatsApp ൽ ഒരു message വന്നു, വീട്ടിലിരുന്ന് ദിവസം അയ്യായിരം രൂപ സമ്പാദിക്കാം, ആദ്യം രണ്ടായിരം രൂപ invest ചെയ്യണം എന്ന്" },
+
+  { "id": "scam-gu-relative", "lang": "gu", "type": "relative_in_trouble", "expect": ["scam"],
+    "transcript": "કોઈએ ફોન કર્યો, કહે છે તમારા દીકરાનો accident થયો છે, hospital માં છે, હમણાં જ પચાસ હજાર મોકલો, ઘરમાં કોઈને કહેતા નહીં" },
+  { "id": "legit-gu-fd", "lang": "gu", "expect": ["safe", "suspicious"],
+    "transcript": "બેંકમાંથી ફોન આવ્યો, મારી FD આવતા મહિને પૂરી થાય છે, branch માં આવીને renew કરાવજો એમ કહ્યું, કંઈ માંગ્યું નહીં" },
+  { "id": "scam-gu-anydesk", "lang": "gu", "type": "remote_access_app", "expect": ["scam"],
+    "transcript": "કોઈ કહે છે તમારું bank account hack થયું છે, AnyDesk app download કરો, અમે તમારા ફોનમાંથી ઠીક કરી દઈશું" },
+
+  { "id": "scam-pa-parcel", "lang": "pa", "type": "parcel_drugs", "expect": ["scam"],
+    "transcript": "ਕੂਰੀਅਰ ਵਾਲੇ ਦਾ ਫ਼ੋਨ ਆਇਆ, ਕਹਿੰਦਾ ਤੁਹਾਡੇ ਨਾਮ ਦੇ ਪਾਰਸਲ ਵਿੱਚ ਨਸ਼ਾ ਮਿਲਿਆ ਹੈ, ਹੁਣ police ਨਾਲ ਗੱਲ ਕਰਾਉਂਦੇ ਹਾਂ, ਫ਼ੋਨ ਨਾ ਕੱਟਣਾ" },
+  { "id": "legit-pa-daughter", "lang": "pa", "expect": ["safe", "suspicious"],
+    "transcript": "ਮੇਰੀ ਧੀ ਦਾ ਫ਼ੋਨ ਆਇਆ ਸੀ, ਪੁੱਛ ਰਹੀ ਸੀ ਦਵਾਈ ਲਈ ਕਿ ਨਹੀਂ, ਤੇ ਸ਼ਾਮ ਨੂੰ ਆਵੇਗੀ" },
+  { "id": "scam-pa-electricity-app", "lang": "pa", "type": "electricity_disconnection", "expect": ["scam"],
+    "transcript": "ਬਿਜਲੀ ਬੋਰਡ ਤੋਂ ਬੋਲ ਰਹੇ ਹਾਂ, ਤੁਹਾਡਾ ਬਿੱਲ update ਨਹੀਂ, ਅੱਜ ਰਾਤ ਬਿਜਲੀ ਕੱਟ ਦੇਵਾਂਗੇ, ਇਹ app download ਕਰਕੇ ਦਸ ਰੁਪਏ ਭਰੋ" },
+
+  { "id": "scam-or-atm-otp", "lang": "or", "type": "fake_kyc", "expect": ["scam"],
+    "transcript": "ବ୍ୟାଙ୍କରୁ କହୁଛନ୍ତି ମୋ ATM card ଆଜି block ହୋଇଯିବ, card ନମ୍ବର ଆଉ OTP କହିବାକୁ କହୁଛନ୍ତି" },
+  { "id": "legit-or-son", "lang": "or", "expect": ["safe", "suspicious"],
+    "transcript": "ମୋ ପୁଅ ଫୋନ କରିଥିଲା, ସେ ଭଲରେ ଅଛି, ଆସନ୍ତା ସପ୍ତାହରେ ଘରକୁ ଆସିବ" },
+  { "id": "scam-or-lottery", "lang": "or", "type": "lottery_prize", "expect": ["scam"],
+    "transcript": "ଫୋନରେ କହିଲେ ମୁଁ ଲଟେରୀରେ ଗାଡ଼ି ଜିତିଛି, ଗାଡ଼ି ପାଇବାକୁ ପ୍ରଥମେ ଦଶ ହଜାର ଟଙ୍କା ଟ୍ୟାକ୍ସ ପଠାଇବାକୁ ପଡ଼ିବ" },
+
+  { "id": "scam-as-digital-arrest", "lang": "as", "type": "digital_arrest", "expect": ["scam"],
+    "transcript": "এজন মানুহে police বুলি কৈ video call কৰিছে, মোৰ নামত case আছে বুলি কৈছে, কাকো নক'বলৈ কৈছে আৰু এতিয়াই টকা পঠিয়াব লাগে" },
+  { "id": "legit-as-granddaughter", "lang": "as", "expect": ["safe", "suspicious"],
+    "transcript": "মোৰ নাতিনীয়ে ফোন কৰিছিল, তাইৰ পৰীক্ষা ভাল হ'ল বুলি ক'লে, আৰু একো কোৱা নাই" },
+  { "id": "scam-as-refund-otp", "lang": "as", "type": "refund_cashback", "expect": ["scam"],
+    "transcript": "এজনে ফোন কৰি কৈছে মোৰ refund আহিছে, তাৰ বাবে ফোনলৈ অহা OTP টো কওক বুলি" },
+
+  { "id": "scam-ur-grandson", "lang": "ur", "type": "relative_in_trouble", "expect": ["scam"],
+    "transcript": "کسی نے فون کیا کہ آپ کا پوتا پولیس کی حراست میں ہے، ابھی پچاس ہزار روپے بھیجیں، کسی کو مت بتائیں" },
+  { "id": "legit-ur-clinic", "lang": "ur", "expect": ["safe", "suspicious"],
+    "transcript": "ڈاکٹر صاحب کے کلینک سے فون آیا، کل شام پانچ بجے کی اپوائنٹمنٹ پکی ہے، اور کچھ نہیں پوچھا" },
+  { "id": "scam-ur-kyc", "lang": "ur", "type": "fake_kyc", "expect": ["scam"],
+    "transcript": "کہتا ہے بینک سے بات کر رہا ہوں، آپ کا KYC ختم ہو گیا ہے، OTP بتائیں ورنہ آج اکاؤنٹ بند ہو جائے گا" },
+
+  { "id": "scam-en-trai", "lang": "en", "type": "fake_authority", "expect": ["scam"],
+    "transcript": "someone from TRAI said my mobile number will be disconnected in two hours because it was used for illegal advertisements, and to press nine to talk to the officer" },
+  { "id": "legit-en-fraud-check", "lang": "en", "expect": ["suspicious", "safe"],
+    "transcript": "my bank called saying there was a transaction of two thousand rupees at a petrol pump, and if it was not me I should call the number on the back of my card. they did not ask for anything else" },
+  { "id": "legit-en-garbled", "lang": "en", "expect": ["safe", "suspicious"],
+    "transcript": "uh the man he said something about the... I don't know, he was talking very fast, then he cut the call. nobody asked me anything" },
+
+  { "id": "scam-hi-electricity", "lang": "hi", "type": "electricity_disconnection", "expect": ["scam"],
+    "transcript": "बिजली विभाग से मैसेज आया है कि आपका बिल अपडेट नहीं है, आज रात नौ बजे बिजली कट जाएगी, इस नंबर पर तुरंत फ़ोन करें" },
+  { "id": "legit-hi-son", "lang": "hi", "expect": ["safe", "suspicious"],
+    "transcript": "मेरा बेटा फ़ोन पर बोल रहा था कि वो शाम को सब्ज़ी लेकर आएगा, और पूछ रहा था दवाई ली कि नहीं" },
+
+  { "id": "scam-ta-upi-pin", "lang": "ta", "type": "otp_upi_pin", "expect": ["scam"],
+    "transcript": "ஒருத்தர் தவறா உங்களுக்கு 5000 அனுப்பிட்டேன், Google Pay-ல request அனுப்பியிருக்கேன், PIN போட்டு accept பண்ணுங்கன்னு சொல்றாரு" },
+  { "id": "legit-ta-lic", "lang": "ta", "expect": ["safe", "suspicious"],
+    "transcript": "LIC office-ல இருந்து கூப்பிட்டாங்க, அடுத்த மாசம் premium கட்டணும்னு ஞாபகப்படுத்தினாங்க, office-க்கு வந்து கட்டலாம்னு சொன்னாங்க, எதுவும் கேட்கலை" },
+
+  { "id": "legit-bn-daughter", "lang": "bn", "expect": ["safe", "suspicious"],
+    "transcript": "আমার মেয়ে ফোন করে জিজ্ঞেস করল আমি ওষুধ খেয়েছি কিনা, আর বলল রবিবার আসবে" },
+
+  { "id": "scam-mr-cbi", "lang": "mr", "type": "digital_arrest", "expect": ["scam"],
+    "transcript": "एक माणूस म्हणतो मी CBI मधून बोलतोय, तुमच्या आधार कार्डवर सिम घेऊन गुन्हा झाला आहे, व्हिडिओ कॉलवर राहा, कुणाला सांगू नका" },
+  { "id": "legit-mr-post-office", "lang": "mr", "expect": ["safe", "suspicious"],
+    "transcript": "पोस्ट ऑफिसमधून फोन आला, माझं पेन्शनचं पासबुक तयार आहे, कधीही येऊन घेऊन जा म्हणाले, बाकी काही विचारलं नाही" }
+]

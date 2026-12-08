@@ -30,9 +30,14 @@ export default function Landing() {
           <span className="lp-logo">
             <Shield /> Second Voice
           </span>
-          <a className="small-link" href="/family">
-            Family sign-in →
-          </a>
+          <span className="lp-nav-links">
+            <a className="small-link" href="/partner">
+              For banks &amp; care homes
+            </a>
+            <a className="small-link" href="/family">
+              Family sign-in →
+            </a>
+          </span>
         </nav>
 
         <header className="lp-hero">
@@ -60,6 +65,7 @@ export default function Landing() {
             <span className="ph-status">✓ Protected · Priya is connected</span>
             <div className="ph-btn">Tap to talk</div>
             <div className="ph-tiles">
+              <span className="ph-guard">📞 Listen to my call</span>
               <span>💚 Check-in</span>
               <span>📞 Call Priya</span>
               <span>📖 Stories</span>
@@ -100,6 +106,50 @@ export default function Landing() {
               “This is a scam. The police never ask for money on the phone. Hang up now.”
             </span>
           </p>
+        </div>
+      </section>
+
+      <section className="lp-section lp-guard" id="call-guard">
+        <div className="lp-wrap lp-guard-grid">
+          <div>
+            <span className="lp-eyebrow">New · Call Guard</span>
+            <h2>During the call, not after.</h2>
+            <p className="sub">
+              The money moves while the scammer is still talking. So with the call on speaker, your parent taps{' '}
+              <b>“Listen to my call”</b>. Second Voice hears both voices, and the moment the caller runs a scam script:
+            </p>
+            <ol className="lp-guard-steps">
+              <li>
+                <b>The screen turns red and the phone buzzes:</b> “End the call now.”
+              </li>
+              <li>
+                <b>It speaks to the caller, in the caller’s language:</b> “This call sounds like a fraud. Police and banks never
+                ask for money or an OTP over the phone.”
+              </li>
+              <li>
+                <b>It tells your parent, in theirs,</b> to hang up, then asks “Shall I tell Priya?”
+              </li>
+            </ol>
+            <p className="lp-guard-privacy">
+              🔒 It listens only after a tap, only while that screen is open, and saves nothing. You get a one-line summary,
+              never the call.
+            </p>
+          </div>
+          <div className="lp-guard-phone" aria-hidden="true">
+            <div className="gp-stop">!</div>
+            <b>धोखा!</b>
+            <span>अभी कॉल काटिए</span>
+            <small>🔊 Speaking to the caller…</small>
+          </div>
+        </div>
+        <div className="lp-wrap">
+          <div className="lp-network">
+            <b>Scam Number Network</b>
+            <p>
+              Flag the number that called your parent, and every family and bank using Second Voice is warned when they check
+              it: <i>“Reported by 9 families · Digital arrest.”</i> Every family that joins makes everyone safer.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -148,6 +198,42 @@ export default function Landing() {
             {LANG_CODES.map((c) => (
               <span key={c}>{LANGS[c].native}</span>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="lp-section alt" id="partners">
+        <div className="lp-wrap">
+          <h2>For banks, insurers and care homes.</h2>
+          <p className="sub">
+            Free for every elder and family. Organisations that look after many elders enroll them, and see which scams are
+            hitting their people this week, without ever seeing what anyone said.
+          </p>
+          <div className="lp-features">
+            <div className="lp-feature">
+              <b>Scam Radar</b>
+              <p>Live counts of scam calls by type and language, with “rising this week” alerts and a ready warning to send customers.</p>
+            </div>
+            <div className="lp-feature">
+              <b>Safety status</b>
+              <p>Who missed today’s check-in or needs help, for families who choose to share. A care home sees it before breakfast.</p>
+            </div>
+            <div className="lp-feature">
+              <b>Impact report</b>
+              <p>Scams caught, families alerted, check-in rate and time to answer, ready for a board, CSR or ESG report.</p>
+            </div>
+            <div className="lp-feature lp-price">
+              <b>Pilot pricing</b>
+              <p>
+                Free for 90 days. Then <b>₹10 per protected elder per month</b> for banks and insurers, or{' '}
+                <b>₹1,500 per site per month</b> for care homes and NGOs.
+              </p>
+            </div>
+          </div>
+          <div className="lp-cta" style={{ marginTop: 22 }}>
+            <a className="lp-btn dark" href="/partner">
+              See the partner console (demo) →
+            </a>
           </div>
         </div>
       </section>

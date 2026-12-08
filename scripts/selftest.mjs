@@ -17,6 +17,9 @@ import { transcribe } from '../server/transcribe.js';
 import { replies, replyAudio } from '../server/replies.js';
 import { summarise } from '../src/lib/history.js';
 import { SCAMS } from '../src/lib/scams.js';
+import { runCallGuard } from '../src/lib/callGuard.js';
+import { LANG_CODES } from '../src/lib/languages.js';
+import { retryDelayMs } from '../server/gemini.js';
 
 let passed = 0;
 let failed = 0;
@@ -30,8 +33,11 @@ function check(name, got, want) {
 
 const cases = JSON.parse(readFileSync(new URL('../eval/cases.json', import.meta.url), 'utf8'));
 
-// Language detection
+// Language detection (the core cases, and the 34-case suite across all 13 languages)
 for (const c of cases) check(`detect ${c.id}`, detectLanguage(c.transcript, 'en'), c.lang);
+const suite = JSON.parse(readFileSync(new URL('../eval/suite.json', import.meta.url), 'utf8'));
+check('suite covers all 13 languages', new Set([...cases, ...suite].map((c) => c.lang)).size, 13);
+check('language detected for every suite case', suite.filter((c) => detectLanguage(c.transcript, 'en') !== c.lang).map((c) => c.id).join(), '');
 check('latin text keeps the locked language', detectLanguage('police called about parcel', 'ta'), 'ta');
 check('urdu', detectLanguage('کیا فون کرنے والے نے پیسے مانگے', 'hi'), 'ur');
 check('assamese', detectLanguage('ফোন কৰা মানুহজনে টকা বিচাৰিছিল', 'bn'), 'as');
@@ -129,12 +135,12 @@ check('listen route needs POST', (await routeApi('GET', '/api/listen', {})).stat
 const { resetDbForTests } = await import('../server/db.js');
 const { notifyMissedCheckins, istDayStart } = await import('../server/checkin.js');
 resetDbForTests();
-const api = (method, path, { body, token, query } = {}) =>
+const api = (method, path, { body, token, query, ip } = {}) =>
   routeApi(method, path, {
     body,
     headers: token ? { authorization: `Bearer ${token}` } : {},
     query: new URLSearchParams(query || {}),
-    ip: '1.2.3.4',
+    ip: ip || '1.2.3.4',
   });
 
 const hh = await api('POST', '/api/family/household', { body: { elderName: 'Appa', memberName: 'Priya', elderLang: 'ta', phone: '+91 98765 43210' } });
@@ -218,12 +224,237 @@ check('text size can be set for the elder phone', (await api('PATCH', '/api/fami
 check('elder phone gets the text size', (await api('GET', '/api/device/profile', { token: dev })).body.textScale, 1.3);
 
 check('impact counts are anonymous totals', JSON.stringify(Object.keys((await api('GET', '/api/impact')).body).sort()),
-  JSON.stringify(['alertsAnswered', 'alertsSent', 'byLanguage', 'byRisk', 'checks', 'familyMembers', 'households', 'medianReplyMinutes', 'medianVerdictSeconds', 'since']));
+  JSON.stringify(['alertsAnswered', 'alertsSent', 'byLanguage', 'byRisk', 'checks', 'familyMembers', 'households', 'liveCatches', 'medianReplyMinutes', 'medianVerdictSeconds', 'network', 'since']));
+// ---- Partner console: a bank / care home enrolls many elders, sees counts, never words ----
+{
+  const { listenTo } = await import('../server/live.js');
+  const P = '5.6.7.8'; // partner tests use their own sign-up rate-limit bucket
+  const impactBefore = (await api('GET', '/api/impact')).body;
+  check('partner needs a valid kind', (await api('POST', '/api/partner/org', { ip: P, body: { name: 'X', adminName: 'Y', kind: 'casino' } })).status, 400);
+  const org = await api('POST', '/api/partner/org', { ip: P, body: { name: 'Sunrise Care Home', adminName: 'Asha', kind: 'care' } });
+  check('partner signs up', org.status, 201);
+  const pt = org.body.token;
+  check('partner console needs sign-in', (await api('GET', '/api/partner/overview')).status, 401);
+  check('a family token is not a partner token', (await api('GET', '/api/partner/overview', { token: fam })).status, 401);
+  const enroll = (await api('GET', '/api/partner/enroll', { token: pt })).body;
+  check('enrollment code is 8 easy characters', /^[2-9A-HJ-NP-Z]{8}$/.test(enroll.code), true);
+  check('enrollment link opens the Family app', enroll.path, `/family?org=${enroll.code}`);
+  check('the same link is shown again', (await api('GET', '/api/partner/enroll', { token: pt })).body.code, enroll.code);
+  check('families see who is protecting them', (await api('GET', `/api/partner/code/${enroll.code.toLowerCase()}`)).body.name, 'Sunrise Care Home');
+  check('unknown partner code', (await api('GET', '/api/partner/code/ZZZZZZZZ')).status, 404);
+  check('household with a bad partner code is refused', (await api('POST', '/api/family/household', { ip: P, body: { elderName: 'A', memberName: 'B', orgCode: 'ZZZZZZZZ' } })).status, 404);
+
+  const h1 = (await api('POST', '/api/family/household', { ip: P, body: { elderName: 'Kamala', memberName: 'Sita', elderLang: 'ta', phone: '+91 90000 11111', orgCode: enroll.code } })).body;
+  const h2 = (await api('POST', '/api/family/household', { ip: P, body: { elderName: 'Mohan', memberName: 'Raj', elderLang: 'hi', orgCode: enroll.code, orgShare: false } })).body;
+  const s1 = (await api('GET', '/api/family/state', { token: h1.token })).body;
+  check('family sees "protected by" and its share choice', `${s1.household.partner?.name}/${s1.household.partner?.share}`, 'Sunrise Care Home/true');
+  check('family can opt out of sharing', (await api('GET', '/api/family/state', { token: h2.token })).body.household.partner.share, false);
+  const code1 = (await api('POST', '/api/family/pair-code', { token: h1.token })).body.code;
+  const dev1 = (await api('POST', '/api/device/pair', { ip: P, body: { code: code1 } })).body.token;
+  check('elder phone shows the partner badge', (await api('GET', '/api/device/profile', { token: dev1 })).body.partner?.name, 'Sunrise Care Home');
+
+  const heard = [];
+  const stop = listenTo('org', org.body.orgId, (event, data) => heard.push(`${event}:${data.scamType || data.risk || ''}`));
+  await api('POST', '/api/device/check', { token: dev1, body: { risk: 'scam', scamType: 'digital_arrest', language: 'ta', latencyMs: 3000 } });
+  await api('POST', '/api/device/check', { token: dev1, body: { risk: 'safe', scamType: 'not_a_type', language: 'ta', latencyMs: 2000 } });
+  await api('POST', '/api/alert', { token: dev1, body: { verdict: { risk: 'scam', scam_type: 'digital_arrest', summary: 'SECRET-SUMMARY told to send money' }, transcript: 'SECRET-WORDS police video call', language: 'ta' } });
+  await api('POST', '/api/device/checkin', { token: dev1, body: { mood: 'unwell', note: 'SECRET-NOTE knee pain', language: 'ta' } });
+  stop();
+  check('partner console hears checks, alerts and check-ins live', heard.join(' '), 'check:digital_arrest check:safe alert:scam checkin:');
+
+  const ov = (await api('GET', '/api/partner/overview', { token: pt })).body;
+  check('overview counts elders, phones and checks', `${ov.elders}/${ov.connected}/${ov.sharing}/${ov.checks}/${ov.byRisk.scam}/${ov.alertsSent}`, '2/1/1/2/1/1');
+  check('live feed shows the scam type', ov.recent.map((r) => r.scamType).join(), ',digital_arrest');
+  const rd = (await api('GET', '/api/partner/radar', { token: pt })).body;
+  check('radar counts flagged calls by type', `${rd.flagged}/${rd.types[0].type}/${rd.types[0].thisWeek}`, '1/digital_arrest/1');
+  const ro = (await api('GET', '/api/partner/roster', { token: pt })).body;
+  check('roster shows only families who agreed to share', `${ro.elders.length}/${ro.hidden}/${ro.elders[0].name}`, '1/1/Kamala');
+  check('roster puts "needs help" first', ro.elders[0].status, 'help');
+  const rp = (await api('GET', '/api/partner/report', { token: pt })).body;
+  check('report has a check-in rate', rp.checkinRate > 0 && rp.checkinRate <= 1, true);
+  const everything = JSON.stringify([ov, rd, ro, rp]);
+  check('partner never sees call words, summaries, notes or phone numbers', /SECRET|90000 11111|Sita|knee|unwell/.test(everything), false);
+
+  const other = (await api('POST', '/api/partner/org', { ip: P, body: { name: 'Other Bank', adminName: 'Z', kind: 'bank' } })).body.token;
+  check("another partner sees none of this partner's elders", (await api('GET', '/api/partner/overview', { token: other })).body.elders, 0);
+
+  const demoOrg = await api('POST', '/api/partner/demo', { ip: P });
+  check('demo partner created', demoOrg.status, 201);
+  const dov = (await api('GET', '/api/partner/overview', { token: demoOrg.body.token })).body;
+  check('demo partner: 40 elders, 36 phones, marked demo', `${dov.elders}/${dov.connected}/${dov.org.demo}`, '40/36/true');
+  check('demo partner has a month of checks', dov.checks > 200, true);
+  const drd = (await api('GET', '/api/partner/radar', { token: demoOrg.body.token })).body;
+  check('demo radar: digital arrest is rising this week', drd.types.find((x) => x.type === 'digital_arrest')?.rising, true);
+  check('demo radar: KYC scams are steady, not rising', drd.types.find((x) => x.type === 'fake_kyc')?.rising, false);
+  check('demo roster: shared vs hidden households', `${(await api('GET', '/api/partner/roster', { token: demoOrg.body.token })).body.elders.length}/5`, '35/5');
+  const dEnroll = (await api('GET', '/api/partner/enroll', { token: demoOrg.body.token })).body.code;
+  const linkedDemo = (await api('POST', '/api/family/demo', { ip: P, body: { orgCode: dEnroll } })).body;
+  check('a demo family can join the demo partner', (await api('GET', '/api/family/state', { token: linkedDemo.token })).body.household.partner?.name, 'Demo Co-operative Bank');
+  const impactAfter = (await api('GET', '/api/impact')).body;
+  check('demo partner never inflates public impact numbers', impactAfter.households - impactBefore.households, 2);
+}
 check('push key is served (generated, no config)', ((await api('GET', '/api/push/key')).body.publicKey || '').length > 80, true);
 check('unknown API path is 404', (await api('GET', '/api/nope')).status, 404);
 let limited = 0;
 for (let i = 0; i < 12; i++) if ((await api('POST', '/api/family/join', { body: { code: 'XXXXXXXX', name: 'x' } })).status === 429) limited++;
 check('sign-up endpoints are rate limited', limited > 0, true);
+
+// ---- Scam Number Network: one family flags a number, every family is warned ----
+{
+  const N = '9.9.9.9';
+  const fresh = async (elderName) =>
+    (await api('POST', '/api/family/household', { ip: N, body: { elderName, memberName: 'Kin', elderLang: 'hi' } })).body.token;
+  const [a, b, c] = [await fresh('Nani'), await fresh('Dadi'), await fresh('Ajji')];
+  const before = (await api('GET', '/api/impact')).body.network;
+  check('number check needs sign-in', (await api('GET', '/api/family/numbers/check', { query: { n: '9812345678' } })).status, 401);
+  check('a non-number is refused', (await api('POST', '/api/family/numbers', { token: a, ip: N, body: { number: '12' } })).status, 400);
+  const unknown = (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '+91 98123 45678' } })).body;
+  check('an unreported number: no reports, masked', `${unknown.reported}/${unknown.masked}`, 'false/+91 98XXX XX678');
+  const r1 = (await api('POST', '/api/family/numbers', { token: a, ip: N, body: { number: '+91 98123-45678', scamType: 'digital_arrest' } })).body;
+  check('family A flags the number', `${r1.ok}/${r1.families}`, 'true/1');
+  check('the full number never comes back', JSON.stringify(r1).includes('9812345678'), false);
+  const again = (await api('POST', '/api/family/numbers', { token: a, ip: N, body: { number: '098123 45678' } })).body;
+  check('the same family reporting again counts once', `${again.alreadyReported}/${again.families}`, 'true/1');
+  await api('POST', '/api/family/numbers', { token: c, ip: N, body: { number: '9812345678' } });
+  const seen = (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '98123 45678' } })).body;
+  check('family B is warned: reported by 2 families, digital arrest', `${seen.reported}/${seen.families}/${seen.scamType}`, 'true/2/digital_arrest');
+  const { getDb: db } = await import('../server/db.js');
+  check('only a keyed hash and a masked form are stored', JSON.stringify(db().prepare('SELECT * FROM scam_numbers').all()).includes('9812345678'), false);
+  const after = (await api('GET', '/api/impact')).body.network;
+  check('impact counts the network (real families only)', `${after.numbers - before.numbers}/${after.families - before.families}`, '1/2');
+
+  // Demo data stays inside the demo: a real family never sees the demo network's numbers.
+  const demoFam = (await api('POST', '/api/family/demo', { ip: N })).body.token;
+  const demoSees = (await api('GET', '/api/family/numbers/check', { token: demoFam, query: { n: '+91 55500 12345' } })).body;
+  check('a demo family sees the demo network (9 families)', `${demoSees.reported}/${demoSees.families}`, 'true/9');
+  check('a real family never sees demo reports', (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '5550012345' } })).body.reported, false);
+  check('demo reports never count in public impact', (await api('GET', '/api/impact')).body.network.families, after.families);
+
+  // Partners: the network's top numbers (masked) and how many came from their own families.
+  const org = (await api('POST', '/api/partner/org', { ip: N, body: { name: 'Lakeview RWA', adminName: 'Ram', kind: 'rwa' } })).body.token;
+  const top = (await api('GET', '/api/partner/numbers', { token: org })).body;
+  check('partner sees the reported number, masked', top.numbers.some((x) => x.masked === '+91 98XXX XX678' && x.families === 2 && x.mine === 0), true);
+  check('a real partner sees no demo numbers', top.numbers.some((x) => x.masked.startsWith('+91 55')), false);
+  check('partner can check a number', (await api('GET', '/api/partner/numbers/check', { token: org, query: { n: '9812345678' } })).body.families, 2);
+  const demoOrg = (await api('POST', '/api/partner/demo', { ip: N })).body.token;
+  const dtop = (await api('GET', '/api/partner/numbers', { token: demoOrg })).body;
+  check('demo partner: its families\' numbers plus the demo network', dtop.totalNumbers, 14 + 3 + 1); // its own 14, the demo network's 3, the real one above
+  const ov = (await api('GET', '/api/partner/overview', { token: demoOrg })).body;
+  check('demo partner overview: scams stopped during the call', ov.liveCatches > 0, true);
+  check('demo partner overview: numbers its families reported', ov.numbersReported, 14);
+}
+
+// ---- Call Guard: a live call on speaker, judged a few seconds at a time ----
+{
+  // Every language has every Call Guard line (the caller is told off in THEIR language).
+  const keys = Object.keys({ guardTile: 1, guardStart: 1, guardToCaller: 1, guardHangUp: 1, guardEndCall: 1, guardSafe: 1, guardCareful: 1, guardNothing: 1, guardBlocked: 1, guardNoMic: 1, guardPrivate: 1, guardStop: 1 });
+  const missing = LANG_CODES.flatMap((l) => keys.filter((k) => l !== 'en' && t(l, k) === t('en', k)).map((k) => `${l}.${k}`));
+  check('Call Guard lines translated in all 13 languages', missing.join(), '');
+
+  // A fake microphone and a fake AI: the flow, its order and its privacy.
+  const fakeMic = ({ heard = 5000, silent = 0 } = {}) => async () => {
+    const t0 = Date.now();
+    let stopped = false;
+    return {
+      status: 'ok',
+      window: () => new Blob(['RIFF']),
+      heardMs: () => heard,
+      silentMs: () => silent,
+      elapsedMs: () => Date.now() - t0,
+      stop: () => (stopped = true),
+      get stopped() { return stopped; },
+    };
+  };
+  const fakeIo = () => {
+    const ctl = new AbortController();
+    const said = [];
+    const io = {
+      signal: ctl.signal, said, screens: [], reported: [],
+      screen: (s) => io.screens.push(s), show: () => {}, level: () => {},
+      say: async (text, lang) => said.push([lang, text]),
+      prefetch: () => {}, setVerdict: (v) => (io.verdict = v), setAlert: () => {},
+      reportCheck: (b) => io.reported.push(b), home: () => io.screens.push('home'),
+      waitButton: () => new Promise(() => {}), clearButton: () => {},
+      onGuardStop: (fn) => (io.stop = fn),
+    };
+    return io;
+  };
+  const fast = { FIRST_MS: 5, EVERY_MS: 5, MAX_MS: 2000, BLOCKED_MS: 1000 };
+  const answers = (list) => {
+    let i = 0;
+    const sent = [];
+    const fn = async (wav, opts) => {
+      sent.push(opts);
+      return list[Math.min(i++, list.length - 1)];
+    };
+    fn.sent = sent;
+    return fn;
+  };
+  const ok = (body) => ({ ok: true, body: { clarity: 'clear', transcript: 'Caller: …', caller_claims: '', caller_wants: '', reason: 'r', reply_language: 'ta', ...body } });
+
+  // Scam on the second check: caller told off in Hindi, elder told in Tamil, in that order.
+  const io1 = fakeIo();
+  const ai1 = answers([
+    ok({ risk: 'suspicious', scam_type: 'fake_authority', summary: 'Caller says police.', spoken_reply: 'கவனம்.' }),
+    ok({ risk: 'scam', scam_type: 'digital_arrest', caller_language: 'hi', caller_claims: 'CBI officer', summary: 'Caller claims CBI, demands transfer.', spoken_reply: 'இது மோசடி.' }),
+  ]);
+  const run1 = runCallGuard(io1, { settings: { lang: 'ta', contactName: '' }, listen: ai1, stream: fakeMic(), timing: fast });
+  await run1;
+  check('guard: checks until the scam is heard', ai1.sent.length, 2);
+  check('guard: notes from the first check go with the second', ai1.sent[1].context, 'Caller says police.');
+  check('guard: mode is callguard', ai1.sent[0].mode, 'callguard');
+  const toCaller = io1.said.findIndex(([l, x]) => l === 'hi' && x === t('hi', 'guardToCaller'));
+  const toElder = io1.said.findIndex(([l, x]) => l === 'ta' && x.includes(t('ta', 'guardHangUp')));
+  check('guard: the caller is told off in the caller\'s language', toCaller > 0, true);
+  check('guard: then the elder is told to end the call, in theirs', toElder > toCaller, true);
+  check('guard: verdict is a scam heard live', io1.verdict?.risk === 'scam' && io1.verdict.live, true);
+  check('guard: the family summary says it was live and names the claim', /^Heard live during the call \(caller: CBI officer\)/.test(io1.verdict.summary), true);
+  check('guard: reported as a guard check (type only, no words)', JSON.stringify(io1.reported[0]), JSON.stringify({ risk: 'scam', scamType: 'digital_arrest', language: 'ta', source: 'guard', latencyMs: io1.reported[0]?.latencyMs }));
+  check('guard: ends on the result screen', io1.screens.at(-1), 'result');
+
+  // The family can turn off speaking to the caller.
+  const io2 = fakeIo();
+  await runCallGuard(io2, { settings: { lang: 'en', guardSpeaks: false }, listen: answers([ok({ risk: 'scam', scam_type: 'fake_kyc', caller_language: 'en', spoken_reply: 'This is a scam.', reply_language: 'en' })]), stream: fakeMic(), timing: fast });
+  check('guard: caller line skipped when turned off', io2.said.some(([, x]) => x === t('en', 'guardToCaller')), false);
+
+  // An unclear "scam" is never acted on (the server also downgrades it).
+  const io3 = fakeIo();
+  const ai3 = answers([{ ok: true, body: { clarity: 'unclear', risk: 'scam', transcript: '' } }]);
+  await runCallGuard(io3, { settings: { lang: 'en' }, listen: ai3, stream: fakeMic(), timing: { ...fast, MAX_MS: 60 } });
+  check('guard: unclear audio never tells a caller off', io3.said.some(([, x]) => x === t('en', 'guardToCaller')), false);
+  check('guard: says it could not hear the call', io3.said.at(-1)?.[1], t('en', 'guardNothing'));
+
+  // A phone that blocks the mic during calls gives pure zeros: say so honestly.
+  const io4 = fakeIo();
+  const ai4 = answers([ok({ risk: 'safe' })]);
+  await runCallGuard(io4, { settings: { lang: 'en' }, listen: ai4, stream: fakeMic({ heard: 0, silent: 5000 }), timing: fast });
+  check('guard: a blocked mic is detected, nothing sent', ai4.sent.length, 0);
+  check('guard: and explained to the elder', io4.said.at(-1)?.[1], t('en', 'guardBlocked'));
+
+  // Nobody talking: no audio is sent at all.
+  const io5 = fakeIo();
+  const ai5 = answers([ok({ risk: 'safe' })]);
+  await runCallGuard(io5, { settings: { lang: 'en' }, listen: ai5, stream: fakeMic({ heard: 0 }), timing: { ...fast, MAX_MS: 60 } });
+  check('guard: silence is never sent to the AI', ai5.sent.length, 0);
+
+  // Stop before any verdict: straight home, nothing said.
+  const io6 = fakeIo();
+  const p6 = runCallGuard(io6, { settings: { lang: 'en' }, listen: answers([ok({ risk: 'safe' })]), stream: fakeMic({ heard: 0 }), timing: { ...fast, MAX_MS: 5000 } });
+  await new Promise((r) => setTimeout(r, 30));
+  io6.stop();
+  await p6;
+  check('guard: Stop goes home quietly', io6.screens.at(-1), 'home');
+
+  // Server: the callguard mode is a real mode (needs a key like the others).
+  const key = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  check('listen callguard without key', (await listen({ audio: Buffer.from(encodeWav(new Float32Array(16000))), params: { mode: 'callguard', ctx: 'x'.repeat(5000) } })).body.error, 'not_configured');
+  if (key) process.env.GEMINI_API_KEY = key;
+
+  // Rate-limited models rest for as long as Google asks.
+  check('429 retry delay from RetryInfo', retryDelayMs('{"retryDelay": "41s"}'), 41000);
+  check('429 on a daily quota rests 30 min', retryDelayMs('GenerateRequestsPerDayPerProjectPerModel-FreeTier'), 1800000);
+}
 
 // Server handlers without keys must answer, never crash
 const saved = { ...process.env };

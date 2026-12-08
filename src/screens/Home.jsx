@@ -1,11 +1,12 @@
 import { useRef } from 'react';
 import { t } from '../lib/i18n.js';
-import { MicIcon, ShieldIcon, CheckIcon, PhoneIcon, BookIcon, HeartIcon } from './icons.jsx';
+import { MicIcon, ShieldIcon, CheckIcon, PhoneIcon, BookIcon, HeartIcon, CallGuardIcon } from './icons.jsx';
 
 const LONG_PRESS_MS = 1500;
 
-// Home: the big button is still the one thing to press. Below it, three large
-// tiles for everyday use: today's check-in, call family, stories.
+// Home: the big button is still the one thing to press. Below it, large tiles:
+// "Listen to my call" (Call Guard, for a call that is happening now), then
+// today's check-in, call family, stories.
 // `reply`: an unplayed Telegram reply from the family (unpaired phones), shown as a banner.
 export default function Home({
   lang,
@@ -14,6 +15,7 @@ export default function Home({
   profile,
   checkedIn,
   onCheckin,
+  onGuard,
   onStories,
   callHref,
   onConnect,
@@ -44,6 +46,7 @@ export default function Home({
         <ShieldIcon className="brand-icon" />
         {family ? <span className="protected">{t(lang, 'protectedBy', { name: family })}</span> : 'Second Voice'}
       </div>
+      {profile?.partner && <p className="partner-line">{profile.partner.name}</p>}
 
       {reply && (
         <button type="button" className="reply-banner" onClick={onPlayReply} disabled={playingReply}>
@@ -75,6 +78,10 @@ export default function Home({
       </div>
 
       <div className="tiles">
+        <button type="button" className="tile guard" onClick={onGuard}>
+          <CallGuardIcon className="tile-icon" />
+          <span>{t(lang, 'guardTile')}</span>
+        </button>
         {profile && (
           <button type="button" className={`tile ${checkedIn ? 'done' : 'checkin'}`} onClick={onCheckin}>
             {checkedIn ? <CheckIcon className="tile-icon" /> : <HeartIcon className="tile-icon" />}

@@ -108,12 +108,56 @@ CREATE TABLE IF NOT EXISTS stories (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stories_by_lang ON stories (lang);
+-- Partners (banks, insurers, care homes, NGOs, resident associations) enroll many
+-- elders. They see totals and trends; never what was said on a call.
+CREATE TABLE IF NOT EXISTS orgs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('bank', 'insurer', 'care', 'ngo', 'rwa')),
+  plan TEXT NOT NULL DEFAULT 'pilot',
+  demo INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_admins (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_codes (
+  code TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+-- Scam Number Network: a number one family reports is flagged for every family
+-- and partner. Stored as a keyed hash plus a masked form (+91 98XXX XX123):
+-- the full number is never kept. One report per household per number.
+CREATE TABLE IF NOT EXISTS scam_numbers (
+  hash TEXT PRIMARY KEY,
+  masked TEXT NOT NULL,
+  scam_type TEXT,
+  first_at INTEGER NOT NULL,
+  last_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scam_number_reports (
+  hash TEXT NOT NULL REFERENCES scam_numbers(hash) ON DELETE CASCADE,
+  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  scam_type TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (hash, household_id)
+);
 `;
 
 // Columns added after the first release: added in place on older databases.
 const ADDED_COLUMNS = [
   ['households', 'elder_phone', "TEXT NOT NULL DEFAULT ''"],
   ['households', 'text_scale', 'REAL NOT NULL DEFAULT 1'], // elder's text size, set by the family
+  ['households', 'org_id', 'TEXT'], // the partner that enrolled this household, if any
+  ['households', 'org_share', 'INTEGER NOT NULL DEFAULT 0'], // family agreed the partner may see safety status
+  ['events', 'scam_type', 'TEXT'], // for partner trends: the kind of scam, never the words
+  ['alerts', 'source', 'TEXT'], // 'guard' when Call Guard heard it live during the call
+  ['households', 'guard_speaks', 'INTEGER NOT NULL DEFAULT 1'], // Call Guard may speak to a scam caller
 ];
 
 function migrate(d) {
@@ -121,6 +165,7 @@ function migrate(d) {
     const cols = d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
     if (!cols.includes(column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
   }
+  d.exec('CREATE INDEX IF NOT EXISTS households_by_org ON households (org_id)');
 }
 
 /** Open (once) the database. `file` ':memory:' is used by the tests. */
@@ -169,4 +214,7 @@ export function purgeOld() {
   d.prepare('DELETE FROM checkins WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM events WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM codes WHERE expires_at < ?').run(now());
+  d.prepare('DELETE FROM org_codes WHERE expires_at < ?').run(now());
+  // Scam numbers are recycled and re-bought: forget one nobody has reported for 180 days.
+  d.prepare('DELETE FROM scam_numbers WHERE last_at < ?').run(now() - 180 * 86400000);
 }

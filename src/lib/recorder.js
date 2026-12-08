@@ -141,3 +141,118 @@ export async function record({ signal, silenceMs = 3000, maxWaitMs = 20000, maxT
     })();
   });
 }
+
+/**
+ * Call Guard: keep the microphone open and let the caller take the most recent
+ * few seconds as a WAV whenever it wants to check. Only the last `keepMs` of audio
+ * is held, in memory; nothing is written anywhere.
+ * Resolves with { status: 'ok', window(ms), heardMs(), silentMs(), elapsedMs(), stop() }
+ * or { status: 'denied' | 'unsupported' | 'error' | 'aborted' }.
+ *  - heardMs(): ms of sound above the speech level since the last window() call
+ *  - silentMs(): how long the input has been pure digital zeros (a phone that blocks
+ *    the mic during a call delivers exactly this, not quiet noise)
+ */
+export async function startStream({ signal, onLevel, keepMs = 30000, speechLevel = 0.012 } = {}) {
+  if (!recorderSupported()) return { status: 'unsupported' };
+  if (signal?.aborted) return { status: 'aborted' };
+  let mic;
+  try {
+    mic = await openMic();
+  } catch (err) {
+    const denied = err?.name === 'NotAllowedError' || err?.name === 'NotFoundError' || err?.name === 'SecurityError';
+    return { status: denied ? 'denied' : 'error' };
+  }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  let ctx;
+  try {
+    ctx = new Ctx({ sampleRate: TARGET_RATE });
+  } catch {
+    ctx = new Ctx();
+  }
+
+  const chunks = [];
+  let held = 0;
+  let heard = 0;
+  let zeroSince = null;
+  let stopped = false;
+  let node = null;
+  let source = null;
+  let sink = null;
+  const t0 = performance.now();
+  const frameMs = (n) => (n / ctx.sampleRate) * 1000;
+
+  const onFrame = (frame) => {
+    if (stopped) return;
+    chunks.push(frame);
+    held += frame.length;
+    const maxHeld = (keepMs / 1000) * ctx.sampleRate;
+    while (held - chunks[0].length >= maxHeld) held -= chunks.shift().length;
+    const level = rms(frame);
+    onLevel?.(Math.min(1, level * 10));
+    if (level >= speechLevel) heard += frameMs(frame.length);
+    if (level === 0) zeroSince ??= performance.now();
+    else zeroSince = null;
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    signal?.removeEventListener('abort', stop);
+    try {
+      source?.disconnect();
+      node?.disconnect();
+      sink?.disconnect();
+      if (node?.port) node.port.onmessage = null;
+    } catch {
+      /* ignore */
+    }
+    ctx.close().catch(() => {});
+    chunks.length = 0;
+    onLevel?.(0);
+  };
+  signal?.addEventListener('abort', stop, { once: true });
+
+  try {
+    await ctx.resume();
+    source = ctx.createMediaStreamSource(mic);
+    sink = ctx.createGain();
+    sink.gain.value = 0;
+    sink.connect(ctx.destination);
+    if (ctx.audioWorklet) {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      node = new AudioWorkletNode(ctx, 'sv-capture');
+      node.port.onmessage = (e) => onFrame(e.data);
+    } else {
+      node = ctx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = (e) => onFrame(e.inputBuffer.getChannelData(0).slice(0));
+    }
+    source.connect(node);
+    node.connect(sink);
+  } catch {
+    stop();
+    return { status: signal?.aborted ? 'aborted' : 'error' };
+  }
+
+  return {
+    status: 'ok',
+    window(ms) {
+      if (stopped || !chunks.length) return null;
+      const want = Math.round((ms / 1000) * ctx.sampleRate);
+      const recent = [];
+      let n = 0;
+      for (let i = chunks.length - 1; i >= 0 && n < want; i--) {
+        recent.unshift(chunks[i]);
+        n += chunks[i].length;
+      }
+      heard = 0;
+      const pcm = downsample(concat(recent), ctx.sampleRate, TARGET_RATE);
+      return new Blob([encodeWav(pcm, TARGET_RATE)], { type: 'audio/wav' });
+    },
+    heardMs: () => heard,
+    silentMs: () => (zeroSince == null ? 0 : performance.now() - zeroSince),
+    elapsedMs: () => performance.now() - t0,
+    stop,
+  };
+}

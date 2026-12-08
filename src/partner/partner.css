@@ -1,0 +1,590 @@
+/* Second Voice for Partners: a desktop console built on the Family app's tokens (.fam). */
+.fam.partner {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  min-height: 100dvh;
+  font-size: 16px;
+}
+
+/* ---------- Sidebar ---------- */
+.p-side {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px 16px;
+  background: var(--f-navy);
+  color: #e8ecf5;
+}
+.p-side .f-brand {
+  color: #fff;
+  font-size: 18px;
+}
+.p-side-sub {
+  color: #9aa6bf;
+  font-size: 13px;
+  margin: -4px 0 14px 30px;
+}
+.p-org {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 14px;
+}
+.p-org b {
+  color: #fff;
+  font-size: 15px;
+}
+.p-org span {
+  color: #b7c0d4;
+}
+.p-org .p-plan {
+  color: #ffc83d;
+  font-weight: 700;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.p-side nav {
+  display: grid;
+  gap: 4px;
+}
+.p-side nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #cfd6e6;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.p-side nav button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.p-side nav button.on {
+  background: #fff;
+  color: var(--f-ink);
+}
+.p-side nav button.on .ficon {
+  color: var(--f-amber);
+}
+.p-side .grow {
+  flex: 1;
+}
+.p-side-note {
+  font-size: 12px;
+  color: #9aa6bf;
+  margin: 0 0 6px;
+}
+.p-side .p-link {
+  color: #fff;
+  text-align: left;
+}
+
+/* ---------- Main ---------- */
+.p-main {
+  position: relative;
+  padding: 26px 32px 60px;
+  max-width: 1180px;
+  width: 100%;
+}
+.p-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.p-head h1 {
+  font-size: 28px;
+  margin: 0;
+}
+.p-head p {
+  margin: 2px 0 0;
+}
+.p-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--f-ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.partner .card-f h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.p-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.p-grid > .card-f {
+  margin: 0;
+}
+.p-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--f-muted);
+  padding: 30px 4px;
+}
+.p-state.card-f {
+  flex-wrap: wrap;
+}
+
+/* ---------- Tiles ---------- */
+.p-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.p-tile {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--f-card);
+  box-shadow: var(--f-shadow);
+  border-top: 4px solid var(--f-line);
+}
+.p-tile.scam {
+  border-top-color: var(--f-scam);
+}
+.p-tile.safe {
+  border-top-color: var(--f-safe);
+}
+.p-tile-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--f-muted);
+}
+.p-tile-value {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.p-tile-sub {
+  font-size: 12.5px;
+  color: var(--f-ink-2);
+}
+
+/* ---------- Charts ---------- */
+.p-chart {
+  position: relative;
+}
+.p-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.p-axis {
+  font-size: 11px;
+  fill: var(--f-muted);
+}
+.p-chart-tools {
+  position: absolute;
+  top: -40px;
+  right: 0;
+}
+.p-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--f-navy);
+  color: #fff;
+  font-size: 12.5px;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 2;
+}
+.p-tip i,
+.p-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.p-tip i {
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.p-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--f-ink-2);
+  margin-top: 8px;
+}
+.p-weeks {
+  width: 120px;
+  height: 40px;
+  display: block;
+}
+.p-hbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+.p-hbar span {
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+  background: var(--f-ink);
+}
+.p-hbar b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.p-lang {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+/* ---------- Tables ---------- */
+.p-table-wrap {
+  overflow-x: auto;
+  max-height: 520px;
+}
+.p-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+.p-table th {
+  text-align: left;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--f-muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--f-line);
+  position: sticky;
+  top: 0;
+  background: var(--f-card);
+}
+.p-table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid #f0ece2;
+  vertical-align: middle;
+}
+.p-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.p-table tr.urgent-row td:first-child {
+  box-shadow: inset 4px 0 0 var(--f-scam);
+}
+.p-up {
+  color: var(--f-scam);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* ---------- Live feed ---------- */
+.p-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--f-safe);
+  box-shadow: 0 0 0 0 rgba(24, 122, 67, 0.5);
+  animation: p-pulse 1.8s infinite;
+}
+@keyframes p-pulse {
+  70% {
+    box-shadow: 0 0 0 8px rgba(24, 122, 67, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(24, 122, 67, 0);
+  }
+}
+.p-feed {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 420px;
+  overflow: auto;
+}
+.p-feed li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-bottom: 1px solid #f0ece2;
+  font-size: 14.5px;
+}
+.p-feed li.fresh {
+  animation: p-fresh 3s ease-out;
+}
+@keyframes p-fresh {
+  from {
+    background: var(--f-amber-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+.p-live {
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -8px 0 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--f-navy);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: var(--f-shadow);
+  animation: p-in 0.25s ease-out;
+}
+.p-live.scam {
+  background: var(--f-scam);
+}
+.p-live.scam .p-dot {
+  background: #fff;
+}
+@keyframes p-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+
+/* ---------- Radar ---------- */
+.p-rising {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  border-radius: var(--f-radius);
+  background: var(--f-scam-soft);
+  border: 1.5px solid #f4c3cb;
+}
+.p-rising h2 {
+  font-size: 19px;
+  margin: 8px 0 6px;
+}
+.p-warning {
+  margin: 0;
+  font-size: 14px;
+  color: var(--f-ink-2);
+}
+.p-rising .grow {
+  flex: 1;
+}
+
+/* ---------- Roster filters ---------- */
+.chips.p-filters {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.p-filters .chip {
+  width: auto;
+  flex: none;
+  padding: 7px 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.p-filters .chip.on {
+  background: var(--f-navy);
+  border-color: var(--f-navy);
+  color: #fff;
+}
+
+/* ---------- Enroll ---------- */
+.p-steps {
+  padding-left: 20px;
+  margin: 0 0 16px;
+  display: grid;
+  gap: 8px;
+}
+
+/* ---------- Report ---------- */
+.p-report-kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--f-sus);
+  margin: 0;
+}
+.p-report h2 {
+  font-size: 26px !important;
+  margin: 4px 0 2px !important;
+}
+.p-report h3 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.p-report-nums {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+.p-report-nums div {
+  display: grid;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--f-bg);
+}
+.p-report-nums b {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.p-report-nums span {
+  font-size: 13px;
+  color: var(--f-ink-2);
+}
+
+/* ---------- Onboarding ---------- */
+.p-onboard {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  gap: 40px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 48px 28px;
+  align-items: start;
+}
+.p-onboard h1 {
+  font-size: 40px;
+  line-height: 1.1;
+  margin: 18px 0 12px;
+}
+.p-onboard .lead {
+  font-size: 18px;
+  color: var(--f-ink-2);
+}
+.p-pricing {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 18px 0 8px;
+}
+.p-pricing div {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--f-card);
+  box-shadow: var(--f-shadow);
+  font-size: 14px;
+}
+.p-pricing span {
+  color: var(--f-ink-2);
+}
+.p-onboard-form {
+  display: grid;
+  gap: 10px;
+  position: sticky;
+  top: 24px;
+}
+
+/* ---------- Small screens: the sidebar becomes a top bar ---------- */
+@media (max-width: 980px) {
+  .p-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .p-grid,
+  .p-onboard {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .fam.partner {
+    grid-template-columns: 1fr;
+  }
+  .p-side {
+    position: static;
+    height: auto;
+  }
+  .p-side nav {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+  .p-side .grow,
+  .p-side-note {
+    display: none;
+  }
+  .p-main {
+    padding: 18px 14px 40px;
+  }
+  .p-report-nums,
+  .p-pricing {
+    grid-template-columns: 1fr 1fr;
+  }
+  .p-rising {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ---------- Print: just the report ---------- */
+@media print {
+  .fam.partner {
+    display: block;
+    background: #fff;
+  }
+  .p-side,
+  .p-live,
+  .no-print {
+    display: none !important;
+  }
+  .p-main {
+    padding: 0;
+  }
+  .p-report {
+    box-shadow: none !important;
+  }
+}
+
+/* Call Guard and the Scam Number Network */
+.p-live-chip {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fdecee;
+  color: #8a0f1f;
+  font-size: 12px;
+  font-weight: 700;
+}
+.p-numbers {
+  margin-top: 18px;
+}
+.p-net-sum {
+  margin: 0 0 10px;
+}

@@ -4,32 +4,46 @@
 
 Scam callers posing as police, CBI, customs or bank officials talk elderly Indians into transferring their savings. The whole crime happens inside a conversation, and its key instruction is always the same: *"Do not hang up. Do not tell your family."*
 
-Second Voice is one big button. The elder presses it and describes what is happening, in their own language. Within seconds it answers **aloud, in that language**: is this a scam, one fact that proves it, and one thing to do. Then it asks *"Shall I tell Priya?"*. If they say yes, the daughter's phone gets a message telling her what happened and to call now. Last, it can play a 30-second message the daughter recorded earlier in her own voice.
+Second Voice is one big button. The elder presses it and describes what is happening, in their own language. Within seconds it answers **aloud, in that language**: is this a scam, one fact that proves it, and one thing to do. Then it asks *"Shall I tell Priya?"*. If they say yes, the daughter's phone buzzes, and her reply ("I'm calling you now") is spoken on her parent's phone.
+
+**Call Guard** works *during* the call. With the call on speaker, the elder taps **"Listen to my call"**. Second Voice hears both voices, and the moment the caller runs a scam script the screen turns red. It tells the caller off **in the caller's language**, and tells the elder, in theirs, to hang up. It listens only while that screen is open and saves nothing.
+
+**Scam Number Network**: the family flags the number that called. From then on, every family and partner who checks that number sees *"reported by 9 families"*. Every family that joins makes everyone safer.
+
+**One product, three sides:**
+
+| | Who | What |
+|---|---|---|
+| **Elder app** (`/app`) | A parent aged 60+, in any of 13 Indian languages | Scam check by voice, **Call Guard** during a call, daily check-in, "call my family", stories like the radio |
+| **Family app** (`/family`) | Son, daughter, caregiver | Free push alerts, voice replies, **flag / check a scam number**, a 1930 complaint draft, check-ins, scam guide |
+| **Partner console** (`/partner`) | Banks, insurers, care homes, NGOs, resident associations | Enroll families, **Scam Radar** (what's rising this week), **Scam Number Network**, safety roster with consent, impact report |
+
+Free for elders and families. Partners pay per protected elder (pilot pricing: free 90 days, then ₹10 per elder per month for banks and insurers, ₹1,500 per site for care homes and NGOs).
 
 > Built hands-free with Wispr Flow.
 
 ---
 
-## Run it (no keys needed)
+## Run it
 
 ```bash
 docker compose up --build
 ```
 
-Open **http://localhost:3000** in **Chrome**. The app starts without a `.env` file. Features that need a key fall back safely, and `/#setup` shows "key not set" for each.
+Open **http://localhost:3000**. It starts with no `.env`; features that need a key fall back safely. With a free Gemini key in `.env` (see below), everything works.
 
-Without Docker, use `npm install && npm run dev`, then open http://localhost:5173.
+Without Docker: `npm install && npm run build && npm start`, or `npm run dev` for development (http://localhost:5173).
 
-On a phone, the microphone only works over HTTPS, so use the live link or a tunnel (`npx localtunnel --port 3000`). It also works on `localhost`.
+**Try each side in 10 seconds:**
 
-Then:
+- **`/partner` → "See a demo partner"**: a made-up co-operative bank with 40 elders and a month of activity.
+- **`/family` → "See a demo family"**: Appa, a fresh scam alert in his own Tamil words, a week of check-ins.
+- **`/app?demo=1`**: tap the big button; a canned Tamil call runs through the whole flow.
+- **Call Guard**: on the elder app tap **"Listen to my call"** and play `eval/calls/call-hi-kyc-otp.wav` from a laptop next to the phone (a fake "SBI" caller asking for an OTP).
+- **Number check** in any demo: `+91 55500 12345` shows "reported by 9 families" (a demo-only number; real Indian mobiles never start with 5).
 
-- **`/?demo=1`**: tap the big button. A canned Tamil transcript plays through the full flow: verdict, spoken reply, consent question, and a simulated family alert. Each tap loads the next case (Tamil, Hindi, English, Telugu); `&case=2` picks one.
-- **Long-press the big button (1.5 s)**: the same demo, hidden from the elder.
-- **`/?demo=live`**: the demo transcripts sent to the real LLM (needs `GEMINI_API_KEY`).
-- **`/#setup`**: the family setup screen (language, contact, Telegram, Trusted Voice recording).
-
-With no keys at all, the real microphone flow still works end to end: the verdict comes from the offline keyword check instead of the LLM.
+**On phones** the microphone and push notifications need HTTPS: use the live link, or a free tunnel
+(`npx cloudflared tunnel --url http://localhost:3000`). Pair the elder's phone by scanning the QR code in the Family app.
 
 ## Keys (all optional)
 
@@ -37,109 +51,77 @@ Copy `.env.example` to `.env`:
 
 | Variable | Used for | Without it |
 |---|---|---|
-| `GEMINI_API_KEY` | The scam-detection call (server-side only). Free key from [Google AI Studio](https://aistudio.google.com/apikey), no billing | Offline keyword check gives a cautious warning |
-| `GEMINI_MODEL` | Optional: a model to try first | Tries `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` |
-| `PORT` | Optional: port for `npm start` only. `docker compose` always serves on 3000 | 3000 |
-| `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | Optional: the natural voice for phones without a voice in the language | `gemini-3.8-flash-lite-tts`, voice `Sulafat` (warm) |
-| `TELEGRAM_BOT_TOKEN` | Sending the family alert | WhatsApp / SMS buttons with the message pre-filled |
-| `TELEGRAM_CHAT_ID` | Default alert recipient | Set per device in `/#setup` |
+| `GEMINI_API_KEY` | Hearing the elder and judging the call (server-side only). Free key from [Google AI Studio](https://aistudio.google.com/apikey) | Browser speech recognition + offline keyword check give a cautious warning |
+| `GEMINI_MODEL` | A model to try first | `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` |
+| `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | The natural voice when a phone has none for the language | `gemini-3.8-flash-lite-tts`, voice `Sulafat` |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Pin the push-notification keys (needed on hosts whose disk resets) | Generated on first start and stored in the database |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Optional extra alert channel | Not used; the Family app's push alerts are the main channel |
+| `ALLOW_EMERGENCY_CALLS` | `true` lets the 1930 button really dial | The 1930 button is disabled (safe for testing and demos) |
 
-The browser never sees a secret. Speech recognition and the phone's own voice are built into the browser and need no keys; the same `GEMINI_API_KEY` also powers the natural voice used when a phone has no voice for the language.
-
-**Telegram in 5 minutes:** message @BotFather → `/newbot` → copy the token. The family member sends `/start` to the new bot, then gets their numeric chat ID from @userinfobot and enters it in `/#setup`. Press **Send test alert**.
+The browser never sees a secret.
 
 ## Deploy
 
-```bash
-npx vercel          # then add the env vars in the Vercel dashboard
-```
-
-`api/analyze.js` and `api/alert.js` become serverless functions; everything else is a static Vite build.
+- **Render (free):** New → Blueprint → this repo. `render.yaml` runs the same Dockerfile. Enter `GEMINI_API_KEY` and the two VAPID keys (`npx web-push generate-vapid-keys`). The free plan sleeps after 15 min idle and resets its disk on restart; the demo buttons rebuild demo data in a second.
+- **Anywhere with Docker:** `docker compose up -d`; data lives in the `sv-data` volume.
 
 ## Tests
 
 ```bash
-npm test             # 74 checks, no keys or network needed (WAV encoding, speech detection, consent parsing…)
-npm run eval         # live: 8 transcripts through Gemini, plus a Tamil voice sample
-npm run make-audio   # voice the eval cases as worried, slow speakers (+ a noisy copy) into eval/audio/
-npm run listen-check -- eval/audio/scam-ta-digital-arrest-noisy.wav   # what Gemini hears from a recording
+npm test                          # 200+ checks, no keys or network
+npm run eval                      # 42 call descriptions in 13 languages through real Gemini → eval/RESULTS.md
+npm run eval -- --audio           # + recorded voice clips (clean and noisy) through /api/listen
+node scripts/e2e/partner.mjs      # three screens in Chrome: partner, family, elder (real voice clip)
+node scripts/e2e/family.mjs       # family + elder phone: onboarding, pairing, alert, reply, check-in
+npm run make-calls && npm run guard-check   # two-voice phone calls through Call Guard → eval/GUARD.md
+node scripts/e2e/guard.mjs        # Call Guard in Chrome: a Hindi scam call plays into the mic
+node scripts/e2e/numbers.mjs      # Scam Number Network: flag, check, partner sees it live
 ```
 
-`npm run eval` needs `GEMINI_API_KEY` in `.env`. It runs 8 hand-written transcripts (5 scams in Tamil, Hindi, English, Bengali and Marathi, plus 3 legitimate calls) through the real model. A legitimate call flagged as `scam` is a prompt bug: fix it in `server/prompt.js` first.
+The browser tests need Chrome and the app running (`npm run build && node --env-file=.env server/index.js`).
+**Results:** [eval/RESULTS.md](eval/RESULTS.md): scams missed, false alarms, time to verdict and the measured cost per check.
 
----
+## Read more
 
-## How it works
-
-```
-1 Mic capture ─▶ 2 STT ─▶ 3 Detect + lock language ─▶ 4 LLM verdict (strict JSON)
-                  │                                          │
-                  │ 2 failed recognitions / no mic           ▼
-                  └──▶ Fallback: 3 yes/no questions ──▶ 5 Spoken + large-text reply
-                                                             │
-                                          6 "Shall I tell Priya?" ─▶ 7 Family alert ─▶ Trusted Voice
-```
-
-| Stage | Implementation |
-|---|---|
-| Mic capture | The app records the voice itself (`src/lib/recorder.js`) with the browser's noise suppression, echo cancellation and gain control on, converts it to 16 kHz WAV, and detects speech from the audio level with an adaptive noise floor. The mic closes after **3 s of silence** (not 1 s), waits up to 20 s for speech, and stops at 60 s |
-| Speech to text | **Gemini hears the recording** (`POST /api/listen`): it transcribes in the language's own script, detects the language **from the speech itself**, rates `clarity`, and judges the call, all in one call (about 3–4 s). If there's no key, no internet or no free quota, it falls back to the browser's `SpeechRecognition` and `/api/analyze` |
-| Language | Detected from the voice by Gemini; nobody picks a language. The Setup language is only a hint, and the browser fallback detects it from the transcript's script |
-| Verdict | One call to Google Gemini (free tier) with a JSON-schema output: `risk`, `scam_type`, `reason`, `summary`, `spoken_reply`, `reply_language`. Free models are sometimes overloaded, so it tries `gemini-3.6-flash` (11 s), then `gemini-3.8-flash` and `gemini-3.5-flash-lite` (6 s each). Measured on 30 Nov 2026: usually about 2 s, up to about 17 s when it had to fall back. Past 26 s the offline check answers. A caller claiming to be a bank, police or government can never be rated "safe"; this is enforced in code, not just in the prompt |
-| Reply | The phone's own voice (`speechSynthesis` at **0.85×**) when installed. Otherwise natural speech from Gemini TTS (`/api/tts`, calm and slow, warm voice), with the next phrases prefetched while the verdict plays. Always shown in 36 px text too. Setup can force the natural voice |
-| Consent | Spoken yes/no in any of the 13 languages, or two huge Yes/No buttons. **Nothing is sent without a yes.** |
-| Alert | Telegram bot (server-side). Falls back to pre-filled WhatsApp/SMS links |
-| Trusted Voice | Recorded in `/#setup` with `MediaRecorder` and stored in IndexedDB on the device. Never uploaded |
-
-**Four screens:** home (one button), listening (pulsing circle, also hosts the yes/no questions), result, setup.
-
-**Languages:** English (Indian), Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu. Every string the app speaks is in `src/lib/i18n.js`, in the honorific register.
+- **[ARCHITECTURE.md](ARCHITECTURE.md)**: how it works today, who sees what, the data model, the API, and how it scales.
+- **[PRIVACY.md](PRIVACY.md)**: what is stored, for how long, and who can see it.
 
 ## When things go wrong
 
 | Situation | What Second Voice does |
 |---|---|
-| Unclear audio or garbled speech | Gemini's `clarity: "unclear"` (or browser confidence below 0.6) counts as a failure, never a guess. First failure: one gentle "please tell me once more" |
-| No key, quota used up, or Gemini unreachable | Switches to the browser's own speech recogniser for the rest of the session |
-| Second failure | No more "please repeat". Asks three yes/no questions: money? police/official? keep it secret? Three yeses give a **scam** verdict with no transcript |
-| Still nothing understood | "I could not hear you clearly, but if someone is asking for money, hang up." Then offers the family alert anyway |
-| No microphone or STT unsupported | Goes straight to the yes/no questions, answered with the buttons |
-| Mixed languages | Raw code-switched transcript goes to the LLM untranslated; reply is in the dominant language |
-| Wrong language detected | Switches to the language the model reports |
-| No network, LLM down, or free-tier quota used up | Local keyword check (`src/lib/keywords.js`, all 13 scripts) gives a cautious offline warning, never an error screen |
-| LLM says "safe" but high-risk words were heard | Raised to "suspicious" with the call-your-bank advice |
-| Ambiguous or legitimate call | "suspicious", never "scam": hang up and call the number printed on the card |
-| Silence after tap | After 20 s, one gentle prompt; after another 20 s, back to the button |
-| Telegram fails | Says so honestly ("please call them from another phone"), and shows WhatsApp/SMS buttons if a phone number is saved in Setup |
-
-## Privacy
-
-- No audio is recorded or written to disk. The browser's speech engine streams audio for recognition; Second Voice never stores it.
-- Transcripts live only in memory and are discarded when the session ends.
-- The transcript leaves the device to the analysis function (Gemini) for the verdict, and, only after a yes, in the family alert.
-- When the phone has no voice for the language, or Setup selects the online voice, each phrase the app speaks (including the verdict) is sent to Gemini TTS to be spoken.
-- The Trusted Voice recording is the only stored audio, and it never leaves the device.
+| Unclear audio or garbled speech | Gemini rates `clarity: unclear`; that counts as a failure, never a guess. First: "please tell me once more" |
+| Second failure | Three yes/no questions: money? police or official? keep it secret? Three yeses give a **scam** verdict |
+| No key, quota used up, Gemini down, or no network | Browser speech recognition, then the offline keyword check (all 13 scripts): a cautious warning, never an error screen |
+| Gemini says "safe" but the caller claimed to be a bank, police or government | Raised to "be careful" in code: hang up and call the number printed on your card |
+| Genuine-sounding call | "Be careful", never "scam" |
+| No family phone reachable | The alert is stored and the elder is told honestly to call from another phone |
+| No check-in by the set time | Every family member gets one notification that day |
+| Call Guard hears unclear audio | Never tells the caller off; keeps listening, then "I could not hear the call clearly" |
+| The phone blocks the microphone during calls | Call Guard notices the pure digital silence within 5 s and says so: "after the call, press the big button and tell me" |
 
 ## Known limits
 
-- **Speech recognition** is Gemini listening to the recording. Tested on generated elderly-style voices, including with background noise. It has **not yet been tested on real elderly speakers**; that's the next step. The browser fallback works in Chrome only and needs a network connection.
-- **Voice.** Phones often lack voices for Odia, Assamese and others; then the Gemini natural voice is used, which needs internet. Gemini TTS does not support Urdu, so Urdu relies on the phone's voice. Offline *and* without a phone voice, the reply is text only. `/#setup` shows which voice will be used and has a test button.
-- **Noise.** The recording uses the browser's noise suppression, and speech detection learns the room's background level. A loud TV can still keep the mic open until the 60 s cap, and unclear audio falls back to the yes/no questions.
-- **Free-tier limits.** Gemini's free tier has per-day request limits (see your project in AI Studio). When they run out the app falls back to the offline keyword check. `/api/analyze` is public, so add a rate limit before sharing the URL widely.
-- **Free-tier data use.** On Google's free tier, prompts may be used to improve Google's products. For real users' transcripts, switch the project to the paid tier, which does not use them.
-- **Translations** were written for this prototype. Have native speakers review `src/lib/i18n.js` before real use.
-- The spec allowed React Native or Flutter. This is a React web app that runs in the phone's browser, so the demo link is just a URL.
+- **Call Guard on the same phone as the call** depends on the phone: many Android phones give apps silence from the
+  microphone during a call. It works when the call is on speaker on another phone or a landline in the same room, and
+  the app says honestly when the phone blocks it. A native Android app (roadmap) can do more.
+- **Not yet tested with real elderly speakers.** Accuracy numbers come from call descriptions we wrote and Gemini-voiced clips (some with background noise). That's the next step.
+- **Translations** were written for this prototype; native speakers should review `src/lib/i18n.js` and `eval/suite.json`.
+- **Free tier:** Gemini's free tier has daily limits and may use prompts to improve Google's products. Real users need the paid tier (see the cost per check in `eval/RESULTS.md`).
+- **iPhone push** works only after "Add to Home Screen" (iOS 16.4+).
+- This is a web app that installs to the home screen, not a store app.
 
 ## Project layout
 
 ```
-Dockerfile, docker-compose.yml   Production: `docker compose up` -> http://localhost:3000
-server/         index.js (production server), router.js (API routes), analyze.js (LLM call),
-                tts.js (natural voice), alert.js (Telegram), prompt.js (scam scripts)
-api/            Same routes as Vercel serverless functions (optional hosting)
-src/lib/        session.js (the whole flow), speech.js, tts.js, languages.js, i18n.js,
-                keywords.js (offline check), yesno.js, api.js, voiceStore.js
-src/screens/    Home, Listening, Result, Setup
-public/demo/    transcripts.json: demo-mode transcripts and canned verdicts
-eval/           cases.json: 8 test transcripts for `npm run eval`
+server/        index.js (server), router.js (all API routes), gemini.js, listen.js, analyze.js, prompt.js,
+               households.js, checkin.js, partners.js, partnerDemo.js, demo.js, push.js, live.js, report.js,
+               stories.js, tts.js, db.js (SQLite schema and retention)
+src/           Root.jsx (routing), App.jsx + screens/ (elder app), family/ (Family app),
+               partner/ (Partner console), landing/ (landing + impact), lib/ (session flow, recorder,
+               audio, i18n, keyword check, API clients)
+scripts/       selftest.mjs, eval.mjs, make-audio-cases.mjs, listen-check.mjs, e2e/ (browser tests)
+eval/          cases.json + suite.json (42 test calls), audio/ (voice clips), RESULTS.md
+public/        service worker, app manifests, icons
+api/           Older serverless wrappers for the Round 2 scam check (optional; the full app needs the Node server)
 ```
