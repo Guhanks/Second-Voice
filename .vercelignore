@@ -1,0 +1,3 @@
+# The API runs on Render (render.yaml); vercel.json forwards /api/* there.
+# Without this, Vercel would serve api/*.js itself, ahead of the rewrite.
+/api
