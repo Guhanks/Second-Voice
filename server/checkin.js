@@ -69,8 +69,8 @@ export function setCheckinTime(member, value) {
 }
 
 /**
- * Run every few minutes: households with a paired phone, a check-in time that
- * has passed today, no check-in today, and no notice sent yet today.
+ * Run every few minutes: households with a phone paired before today, a check-in
+ * time that has passed today, no check-in today, and no notice sent yet today.
  */
 export async function notifyMissedCheckins(t = now()) {
   const db = getDb();
@@ -80,10 +80,11 @@ export async function notifyMissedCheckins(t = now()) {
     .prepare(
       `SELECT h.id, h.elder_name, h.checkin_by FROM households h
        WHERE h.checkin_by != '' AND h.checkin_by <= ? AND h.missed_notified_on != ?
-         AND EXISTS (SELECT 1 FROM devices d WHERE d.household_id = h.id)
+         AND EXISTS (SELECT 1 FROM devices d WHERE d.household_id = h.id AND d.created_at < ?)
          AND NOT EXISTS (SELECT 1 FROM checkins c WHERE c.household_id = h.id AND c.created_at >= ?)`,
     )
-    .all(clock, today, istDayStart(t));
+    // A phone paired today isn't expected to have checked in yet (e.g. paired on stage after 11:00).
+    .all(clock, today, istDayStart(t), istDayStart(t));
   for (const h of due) {
     db.prepare('UPDATE households SET missed_notified_on = ? WHERE id = ?').run(today, h.id);
     await notify({

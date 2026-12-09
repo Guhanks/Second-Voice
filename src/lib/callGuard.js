@@ -81,6 +81,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
   update({ phase: 'starting' });
   await io.say(t(lang, 'guardStart'), lang); // also tells the caller someone is listening
   if (signal.aborted) return;
+  if (until.aborted) return io.home(); // Stop pressed during the intro: nothing was heard
 
   const mic = await open({ signal: until, onLevel: io.level });
   if (mic.status !== 'ok') {

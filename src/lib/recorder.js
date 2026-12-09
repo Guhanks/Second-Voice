@@ -12,6 +12,8 @@ export const recorderSupported = () =>
   !!navigator.mediaDevices?.getUserMedia &&
   !!(window.AudioContext || window.webkitAudioContext);
 
+let users = 0; // recordings and streams using the mic right now
+
 async function openMic() {
   if (stream && stream.getTracks().some((t) => t.readyState === 'live')) return stream;
   stream = await navigator.mediaDevices.getUserMedia({
@@ -56,6 +58,12 @@ export async function record({ signal, silenceMs = 3000, maxWaitMs = 20000, maxT
     const denied = err?.name === 'NotAllowedError' || err?.name === 'NotFoundError' || err?.name === 'SecurityError';
     return { status: denied ? 'denied' : 'error' };
   }
+  // Answered (or cancelled) while the mic was opening: don't record, and don't leave it on.
+  if (signal?.aborted) {
+    if (!users) releaseMic();
+    return { status: 'aborted' };
+  }
+  users += 1;
 
   const Ctx = window.AudioContext || window.webkitAudioContext;
   let ctx;
@@ -83,6 +91,7 @@ export async function record({ signal, silenceMs = 3000, maxWaitMs = 20000, maxT
     const finish = (status) => {
       if (settled) return;
       settled = true;
+      users = Math.max(0, users - 1);
       clearTimeout(waitTimer);
       clearTimeout(capTimer);
       signal?.removeEventListener('abort', onAbort);
@@ -162,6 +171,11 @@ export async function startStream({ signal, onLevel, keepMs = 30000, speechLevel
     const denied = err?.name === 'NotAllowedError' || err?.name === 'NotFoundError' || err?.name === 'SecurityError';
     return { status: denied ? 'denied' : 'error' };
   }
+  if (signal?.aborted) {
+    if (!users) releaseMic();
+    return { status: 'aborted' };
+  }
+  users += 1;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   let ctx;
   try {
@@ -197,6 +211,7 @@ export async function startStream({ signal, onLevel, keepMs = 30000, speechLevel
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    users = Math.max(0, users - 1);
     signal?.removeEventListener('abort', stop);
     try {
       source?.disconnect();

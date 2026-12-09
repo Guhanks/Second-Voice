@@ -167,7 +167,7 @@ function NumberNetwork({ tick }) {
                   </thead>
                   <tbody>
                     {n.numbers.map((x) => (
-                      <tr key={x.masked}>
+                      <tr key={x.id || x.masked}>
                         <td className="mono">{x.masked}</td>
                         <td>{SCAM_TYPE_LABEL[x.scamType] || 'Scam'}</td>
                         <td className="num">{x.families}</td>

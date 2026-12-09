@@ -21,7 +21,7 @@ export const partnerApi = {
   newEnroll: () => call('/api/partner/enroll', { method: 'POST' }),
   numbers: () => call('/api/partner/numbers'),
   checkNumber: (number) => call(`/api/partner/numbers/check?n=${encodeURIComponent(number)}`),
-  live: (handlers) => liveEvents(`/api/partner/events?token=${encodeURIComponent(partnerToken() || '')}`, handlers),
+  live: (handlers) => liveEvents('/api/partner/events', handlers, partnerToken),
 };
 
 export const ORG_KINDS = {

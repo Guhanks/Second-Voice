@@ -6,8 +6,8 @@
 //   - family:   the Family app, signed in with a member token
 //   - elder:    the elder's paired phone, signed in with a device token
 //   - partner:  the Partner console (bank, care home...), signed in with a partner token
-// Tokens travel as "Authorization: Bearer <token>", or ?token= for the few GET
-// routes that a browser opens directly (live events, audio).
+// Tokens travel only as "Authorization: Bearer <token>", never in a URL (URLs end
+// up in logs and history). Live events and audio are fetched with the header too.
 import { analyze } from './analyze.js';
 import { alert as telegramAlert } from './alert.js';
 import { tts } from './tts.js';
@@ -15,12 +15,14 @@ import { listen, MAX_AUDIO_BYTES } from './listen.js';
 import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
 import { replies, replyAudio } from './replies.js';
 import { purgeOld } from './db.js';
+import { admit, clientIp } from './limits.js';
 import {
   HttpError,
   addReply,
   createHousehold,
   createInvite,
   createPairCode,
+  deleteHousehold,
   deleteVoice,
   deviceByToken,
   deviceProfile,
@@ -72,6 +74,8 @@ export function health() {
       ok: true,
       gemini: Boolean(process.env.GEMINI_API_KEY),
       telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+      // Family replies read back from Telegram: only on a single-family install.
+      telegramReplies: Boolean(process.env.TELEGRAM_BOT_TOKEN) && process.env.TELEGRAM_REPLIES === 'on',
       push: true, // Web Push needs no key: one is generated on first start
       // Real calls to the 1930 helpline only when switched on for launch; off while testing.
       emergencyCalls: process.env.ALLOW_EMERGENCY_CALLS === 'true',
@@ -104,15 +108,16 @@ async function sendAlert({ device, body }) {
     results.push = push.sent;
   }
   // Optional extra channel, only if the server has a Telegram bot configured.
+  // Only to chats the server owner allowed (telegramChat in alert.js).
   if (process.env.TELEGRAM_BOT_TOKEN && (body?.chatId || process.env.TELEGRAM_CHAT_ID)) {
     const t = await telegramAlert({
-      chatId: body.chatId,
-      elderName: body.elderName || (device ? deviceProfile(device).elderName : ''),
+      chatId: body?.chatId,
+      elderName: body?.elderName || (device ? deviceProfile(device).elderName : ''),
       risk: verdict.risk,
       scamType: verdict.scam_type,
       reason: verdict.reason,
       summary: verdict.summary,
-      transcript: body.transcript,
+      transcript: body?.transcript,
       timestamp: new Date().toISOString(),
     });
     results.telegram = t.status === 200;
@@ -157,7 +162,7 @@ const routes = [
   // Optional Telegram channel: family voice/text replies to the bot, played on the elder's phone.
   R('GET', '/api/replies', ({ query }) => replies(query)),
   R('GET', '/api/reply-audio', ({ query }) => replyAudio(query)),
-  R('POST', '/api/alert', sendAlert, { auth: 'device?' }),
+  R('POST', '/api/alert', sendAlert, { auth: 'device?', limit: 'report' }),
   R('GET', '/api/impact', () => impactStats()),
   R('GET', '/api/stories/next', ({ query }) => nextStory({ lang: query.get('lang'), after: query.get('after') }), { limit: 'ai' }),
   R('GET', '/api/push/key', () => ({ publicKey: vapidKeys().publicKey })),
@@ -172,6 +177,8 @@ const routes = [
   R('POST', '/api/family/demo', ({ body }) => ({ status: 201, body: createDemoHousehold({ orgCode: body?.orgCode }) }), { limit: 'signup' }),
   R('GET', '/api/family/state', ({ member }) => familyState(member), { auth: 'member' }),
   R('PATCH', '/api/family/household', ({ member, body }) => updateHousehold(member, body), { auth: 'member' }),
+  // "Delete everything": the household, its members, phones, alerts, check-ins, voice and reports.
+  R('DELETE', '/api/family/household', ({ member, body }) => deleteHousehold(member, body), { auth: 'member', limit: 'signup' }),
   R('POST', '/api/family/pair-code', ({ member }) => createPairCode(member), { auth: 'member' }),
   R('POST', '/api/family/invite', ({ member }) => createInvite(member), { auth: 'member' }),
   R('DELETE', /^\/api\/family\/devices\/([\w-]+)$/, ({ member, m }) => removeDevice(member, m[1]), { auth: 'member' }),
@@ -204,7 +211,7 @@ const routes = [
   R('POST', '/api/device/pair', ({ body }) => pairDevice(body), { limit: 'signup' }),
   R('GET', '/api/device/profile', ({ device }) => deviceProfile(device), { auth: 'device' }),
   R('GET', '/api/device/voice', ({ device }) => getVoice(device.household_id), { auth: 'device' }),
-  R('POST', '/api/device/check', ({ device, body }) => recordCheck(device, body), { auth: 'device?' }),
+  R('POST', '/api/device/check', ({ device, body }) => recordCheck(device, body), { auth: 'device?', limit: 'report' }),
   R('POST', '/api/device/checkin', ({ device, body }) => recordCheckin(device, body), { auth: 'device' }),
   R('GET', '/api/device/events', ({ device }) => sse('device', device.household_id, { ok: true }), { auth: 'device' }),
 
@@ -227,23 +234,6 @@ const routes = [
   R('GET', '/api/family/numbers/check', ({ member, query }) => checkNumber(query.get('n'), familyViewer(member)), { auth: 'member' }),
 ];
 
-// ---------- Rate limits (per IP, per minute) ----------------------------------
-
-const LIMITS = { ai: 30, signup: 10, default: 240 };
-const buckets = new Map();
-function rateLimited(ip, kind) {
-  const k = `${kind}|${ip}`;
-  const t = Date.now();
-  const b = buckets.get(k);
-  if (!b || t - b.start > 60000) {
-    buckets.set(k, { start: t, n: 1 });
-    if (buckets.size > 5000) for (const [key, v] of buckets) if (t - v.start > 60000) buckets.delete(key);
-    return false;
-  }
-  b.n += 1;
-  return b.n > LIMITS[kind];
-}
-
 // ---------- Dispatch ---------------------------------------------------------------
 
 function findRoute(method, pathname) {
@@ -257,9 +247,9 @@ function findRoute(method, pathname) {
   return { pathMatched };
 }
 
-const bearer = (headers, query) => {
+const bearer = (headers) => {
   const h = headers?.authorization || '';
-  return h.startsWith('Bearer ') ? h.slice(7).trim() : query?.get?.('token') || null;
+  return h.startsWith('Bearer ') ? h.slice(7).trim() || null : null;
 };
 
 function normalise(out) {
@@ -269,7 +259,7 @@ function normalise(out) {
 }
 
 /**
- * Route one request. ctx: { body, raw, query (URLSearchParams), headers, ip }.
+ * Route one request. ctx: { body, raw, query (URLSearchParams), headers, ip (see clientIp) }.
  * Returns { status, body } | { status, audio, type } | { sse } | null (not an API path).
  */
 export async function routeApi(method, pathname, ctx = {}) {
@@ -278,12 +268,13 @@ export async function routeApi(method, pathname, ctx = {}) {
   if (!route) return { status: pathMatched ? 405 : 404, body: { error: pathMatched ? 'method_not_allowed' : 'not_found' } };
   const query = ctx.query || new URLSearchParams();
   const headers = ctx.headers || {};
-  if ((method !== 'GET' || route.limit) && rateLimited(ctx.ip || '?', route.limit || 'default'))
-    return { status: 429, body: { error: 'too_many_requests' } };
+  const kind = route.limit || (method !== 'GET' ? 'default' : null);
+  const gate = kind ? admit(ctx.ip, kind) : null; // per-IP limits: server/limits.js
+  if (gate?.error) return gate.error;
   try {
     const call = { ...ctx, query, headers, m };
     if (route.auth) {
-      const token = bearer(headers, query);
+      const token = bearer(headers);
       const kind = route.auth.replace('?', '');
       const who = { member: memberByToken, device: deviceByToken, partner: partnerByToken }[kind](token);
       if (!who && !route.auth.endsWith('?')) return { status: 401, body: { error: 'sign_in_required' } };
@@ -293,6 +284,8 @@ export async function routeApi(method, pathname, ctx = {}) {
   } catch (err) {
     if (err instanceof HttpError) return { status: err.status, body: { error: err.error } };
     throw err;
+  } finally {
+    gate?.release();
   }
 }
 
@@ -314,7 +307,7 @@ export async function serveApi(req, res, url) {
   const ctx = {
     query: url.searchParams,
     headers: req.headers,
-    ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '?').split(',')[0].trim(),
+    ip: clientIp(req.headers, req.socket?.remoteAddress),
   };
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
     const buf = await readBody(req, route?.raw || route?.jsonLimit || MAX_JSON_BYTES);

@@ -199,6 +199,10 @@ export default function Onboarding({ onSignedIn, onDone }) {
               </span>
             </label>
           )}
+          <p className="muted small">
+            To understand {form.elderName || 'your parent'}, what they say to Second Voice is sent to Google’s Gemini AI.
+            Second Voice keeps no recordings. You can delete everything any time in Settings.
+          </p>
           {error && <p className="error-msg">{error}</p>}
           <button type="submit" className="btn primary block" disabled={busy}>
             {busy ? 'Creating…' : 'Continue'}

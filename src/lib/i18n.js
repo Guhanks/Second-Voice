@@ -1080,6 +1080,24 @@ const GUARD = {
 };
 for (const [code, strings] of Object.entries(GUARD)) Object.assign(S[code], strings);
 
+// Shown under the big button: before anything is recorded, the elder knows where it goes.
+const AI_NOTICE = {
+  en: 'To check a call, what you say is sent to Google’s AI. Second Voice keeps no recording.',
+  hi: 'कॉल जाँचने के लिए आपकी बात Google के AI को भेजी जाती है। Second Voice कोई रिकॉर्डिंग नहीं रखता।',
+  ta: 'அழைப்பைச் சரிபார்க்க, நீங்கள் சொல்வது Google-இன் AI-க்கு அனுப்பப்படும். Second Voice எந்தப் பதிவையும் வைத்திருக்காது.',
+  te: 'కాల్‌ను తనిఖీ చేయడానికి, మీరు చెప్పేది Google AIకి పంపబడుతుంది. Second Voice ఏ రికార్డింగ్‌నూ ఉంచదు.',
+  kn: 'ಕರೆಯನ್ನು ಪರಿಶೀಲಿಸಲು, ನೀವು ಹೇಳಿದ್ದು Google AI ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ. Second Voice ಯಾವುದೇ ರೆಕಾರ್ಡಿಂಗ್ ಇಟ್ಟುಕೊಳ್ಳುವುದಿಲ್ಲ.',
+  ml: 'കോൾ പരിശോധിക്കാൻ, നിങ്ങൾ പറയുന്നത് Google-ന്റെ AI-ലേക്ക് അയയ്ക്കും. Second Voice ഒരു റെക്കോർഡിംഗും സൂക്ഷിക്കുന്നില്ല.',
+  bn: 'কল যাচাই করতে আপনার কথা Google-এর AI-তে পাঠানো হয়। Second Voice কোনো রেকর্ডিং রাখে না।',
+  mr: 'कॉल तपासण्यासाठी तुम्ही जे बोलता ते Google च्या AI कडे पाठवले जाते. Second Voice कोणतेही रेकॉर्डिंग ठेवत नाही.',
+  gu: 'કૉલ તપાસવા માટે તમે જે બોલો છો તે Google ના AI ને મોકલાય છે. Second Voice કોઈ રેકોર્ડિંગ રાખતું નથી.',
+  pa: 'ਕਾਲ ਜਾਂਚਣ ਲਈ ਤੁਹਾਡੀ ਗੱਲ Google ਦੇ AI ਨੂੰ ਭੇਜੀ ਜਾਂਦੀ ਹੈ। Second Voice ਕੋਈ ਰਿਕਾਰਡਿੰਗ ਨਹੀਂ ਰੱਖਦਾ।',
+  or: 'କଲ୍ ଯାଞ୍ଚ କରିବା ପାଇଁ ଆପଣ ଯାହା କହନ୍ତି ତାହା Google ର AI କୁ ପଠାଯାଏ। Second Voice କୌଣସି ରେକର୍ଡିଂ ରଖେ ନାହିଁ।',
+  as: 'কল পৰীক্ষা কৰিবলৈ আপুনি কোৱা কথা Google ৰ AI লৈ পঠিওৱা হয়। Second Voice এ কোনো ৰেকৰ্ডিং নাৰাখে।',
+  ur: 'کال جانچنے کے لیے آپ کی بات Google کے AI کو بھیجی جاتی ہے۔ Second Voice کوئی ریکارڈنگ نہیں رکھتا۔',
+};
+for (const [code, aiNotice] of Object.entries(AI_NOTICE)) S[code].aiNotice = aiNotice;
+
 export function t(lang, key, vars = {}) {
   const str = S[lang]?.[key] ?? S.en[key] ?? key;
   return str.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');

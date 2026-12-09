@@ -95,6 +95,7 @@ const LISTEN_TIMEOUT = { describe: 32000, yesno: 18000, checkin: 24000, callguar
  * @returns {Promise<{ok:true, body:object} | {ok:false, error:string, status?:number}>}
  */
 export async function listenAudio(wav, { mode = 'describe', lang, question, context, signal } = {}) {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError'); // already answered: send nothing
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal?.addEventListener('abort', onAbort);

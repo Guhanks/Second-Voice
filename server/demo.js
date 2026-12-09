@@ -4,15 +4,19 @@
 // Each visitor gets their own copy (nobody sees anyone else's), deleted like any
 // other data after the retention window. The phone in it is not a real device.
 import { getDb, hashToken, newId, newToken, now } from './db.js';
-import { createHousehold } from './households.js';
+import { createHousehold, orgForCode } from './households.js';
 import { ensureDemoNetwork } from './numbers.js';
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** `orgCode`: opened from a partner's enrollment link, so the demo family joins that partner. */
+/**
+ * `orgCode`: opened from a demo partner's enrollment link, so the demo family joins
+ * that partner. A real partner's code is ignored: demo data never counts for them.
+ */
 export function createDemoHousehold({ orgCode } = {}) {
+  if (orgCode && orgForCode(orgCode)?.demo !== 1) orgCode = undefined;
   ensureDemoNetwork(); // so "check a number" has something to find in the demo
   const db = getDb();
   const t = now();

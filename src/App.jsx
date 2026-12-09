@@ -46,6 +46,7 @@ const EMPTY_UI = {
 };
 
 const WIZARD_KEY = 'second-voice.setupDone';
+let pairAttempted = false; // a pairing code is single-use: try it once, even if React mounts twice (dev)
 const wizardDone = () => {
   try {
     return localStorage.getItem(WIZARD_KEY) === '1';
@@ -97,6 +98,10 @@ export default function App() {
   const answerRef = useRef(null);
   const choiceRef = useRef(null);
   const guardStopRef = useRef(null); // Call Guard's Stop button
+  const goHomeRef = useRef(null);
+  const afterHash = useRef(null); // the screen to show after a hash change we caused
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const greetedAt = useRef(0);
   const lastPulse = useRef(0);
   const pendingMessages = useRef([]);
@@ -112,7 +117,8 @@ export default function App() {
   // Connect by QR (/app?pair=CODE), or refresh the household profile.
   useEffect(() => {
     (async () => {
-      if (PAIR_PARAM) {
+      if (PAIR_PARAM && !pairAttempted) {
+        pairAttempted = true;
         window.history.replaceState(null, '', '/app');
         try {
           const p = await pairWithCode(PAIR_PARAM);
@@ -124,18 +130,18 @@ export default function App() {
         }
         return;
       }
+      if (PAIR_PARAM) return;
       if (deviceToken()) setProfile(await loadProfile());
     })();
   }, []);
 
   useEffect(() => {
     const onHash = () => {
-      // Leaving for Setup ends any running session: no mic or voice in the background.
-      sessionRef.current?.abort();
-      sessionRef.current = null;
-      stopSpeaking();
-      releaseMic();
-      setScreen('home');
+      // Leaving for Setup (or the Android back button) ends any running session
+      // completely: no mic or voice in the background, no stale buttons.
+      goHomeRef.current?.();
+      if (afterHash.current) setScreen(afterHash.current);
+      afterHash.current = null;
       setRoute(getRoute());
     };
     window.addEventListener('hashchange', onHash);
@@ -145,7 +151,7 @@ export default function App() {
   // Optional Telegram channel (phones not paired with the Family app): offer the
   // family's voice/text reply on the home screen.
   useEffect(() => {
-    if (route !== 'app' || screen !== 'home' || profile || !health.telegram) return undefined;
+    if (route !== 'app' || screen !== 'home' || profile || !health.telegramReplies) return undefined;
     const ctl = new AbortController();
     const check = () => fetchNewReplies(settings, { signal: ctl.signal }).then((list) => setReply(list[0] || null));
     check();
@@ -154,7 +160,7 @@ export default function App() {
       clearInterval(id);
       ctl.abort();
     };
-  }, [route, screen, Boolean(profile), health.telegram, settings.chatId]);
+  }, [route, screen, Boolean(profile), health.telegramReplies, settings.chatId]);
 
   const playFamilyReply = useCallback(async () => {
     if (!reply || playingReply) return;
@@ -185,6 +191,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = LANGS[lang]?.bcp47 || 'en';
   }, [lang]);
+  // The family changed the language (e.g. to Urdu): follow it, unless a check is running.
+  useEffect(() => {
+    if (!sessionRef.current) setLang(settings.lang);
+  }, [settings.lang]);
 
   // Text size chosen by the family in their app.
   useEffect(() => {
@@ -203,8 +213,15 @@ export default function App() {
     if (!profile || !deviceToken()) return undefined;
     return deviceApi.live({
       reply: (m) => {
-        if (sessionRef.current) pendingMessages.current.push(m);
+        // During a check or a story, the message waits: it would be cut off or recorded.
+        if (sessionRef.current || screenRef.current === 'story') pendingMessages.current.push(m);
         else deliverMessage(m);
+      },
+      // The family deleted their household on Second Voice: this phone is no longer paired.
+      deleted: () => {
+        unpair();
+        setProfile(null);
+        goHomeRef.current?.();
       },
     });
   }, [Boolean(profile), deliverMessage]);
@@ -223,6 +240,7 @@ export default function App() {
     setLevel(0);
     answerRef.current?.(null);
     answerRef.current = null;
+    choiceRef.current?.(null); // a check-in waiting for a tap ends now, not 45 s later
     choiceRef.current = null;
     guardStopRef.current = null;
     setAsking(false);
@@ -234,6 +252,7 @@ export default function App() {
     setLang(settings.lang);
     setScreen('home');
   }, [settings.lang]);
+  goHomeRef.current = goHome;
 
   const makeIo = (ctl) => ({
     signal: ctl.signal,
@@ -283,14 +302,16 @@ export default function App() {
     greetedRecently: () => Date.now() - greetedAt.current < 60000,
     home: goHome,
     paired: Boolean(profile),
-    telegramOn: health.telegram === true,
+    telegramOn: health.telegramReplies === true,
     reportCheck: (body) => deviceApi.reportCheck(body),
     // The family's recorded voice: from the household when paired.
     hasTrustedVoice: profile ? async () => Boolean(profile.hasVoice) : undefined,
     playTrustedVoice: profile
-      ? (signal) =>
-          new Promise((resolve) => {
-            const a = new Audio(deviceApi.voiceUrl());
+      ? async (signal) => {
+          const url = await deviceApi.voiceAudio({ signal }); // the token goes in a header, not the URL
+          if (!url || signal.aborted) return url && URL.revokeObjectURL(url);
+          await new Promise((resolve) => {
+            const a = new Audio(url);
             const done = () => resolve();
             a.onended = done;
             a.onerror = done;
@@ -299,7 +320,9 @@ export default function App() {
               done();
             });
             a.play().catch(done);
-          })
+          });
+          URL.revokeObjectURL(url);
+        }
       : undefined,
     checkedIn: () => setProfile((p) => (p ? { ...p, checkedInToday: true } : p)),
     onGuardStop: (fn) => {
@@ -312,6 +335,7 @@ export default function App() {
       if (sessionRef.current) return;
       const ctl = new AbortController();
       sessionRef.current = ctl;
+      stopSpeaking(); // a greeting or message still playing would be recorded
       setUi(EMPTY_UI);
       setMessage(null);
       try {
@@ -330,12 +354,16 @@ export default function App() {
         }
       } finally {
         if (sessionRef.current === ctl) sessionRef.current = null;
-        releaseMic(); // never leave the microphone (and its indicator) on after a session
-        setLevel(0);
-        setTimeout(flushMessages, 300);
+        // Never leave the microphone (and its indicator) on after a session, unless a
+        // new session has already started and is using it.
+        if (!sessionRef.current) {
+          releaseMic();
+          setLevel(0);
+          setTimeout(flushMessages, 300);
+        }
       }
     },
-    [settings, goHome, profile],
+    [settings, goHome, profile, health],
   );
 
   const startCheck = (demo) =>
@@ -387,8 +415,10 @@ export default function App() {
       /* ignore */
     }
     setScreen(next);
-    if (window.location.hash) window.location.hash = '';
-    else setRoute('app');
+    if (window.location.hash) {
+      afterHash.current = next; // the hash change resets to Home; come back to `next`
+      window.location.hash = '';
+    } else setRoute('app');
   };
 
   if (route === 'wizard') {
@@ -482,7 +512,16 @@ export default function App() {
           settings={settings}
         />
       )}
-      {screen === 'story' && <Story lang={L} voiceMode={settings.voiceMode} onHome={goHome} />}
+      {screen === 'story' && (
+        <Story
+          lang={L}
+          voiceMode={settings.voiceMode}
+          onHome={() => {
+            goHome();
+            setTimeout(flushMessages, 300); // messages that arrived during the story
+          }}
+        />
+      )}
       {(screen === 'pair' || screen === 'pair-expired') && (
         <PairCode
           status={screen === 'pair-expired' ? 'expired' : ''}

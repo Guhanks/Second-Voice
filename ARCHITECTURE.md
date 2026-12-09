@@ -130,8 +130,8 @@ at Google's published rates. See [eval/RESULTS.md](eval/RESULTS.md).
 
 | Table | Holds | Kept |
 |---|---|---|
-| `households` | elder's name (what the family calls them), language, check-in time, text size, partner + share choice | until the family leaves |
-| `members` | family member name, phone, token hash | until removed |
+| `households` | elder's name (what the family calls them), language, check-in time, text size, partner + share choice | until the family deletes it (Settings → Delete everything) |
+| `members` | family member name, phone, token hash | until the household is deleted |
 | `devices` | the elder's phone(s): token hash, last seen | until disconnected |
 | `alerts`, `replies` | an alert the elder agreed to send, and family replies | 30 days |
 | `checkins` | mood, needs-help flag, short note | 30 days |
@@ -151,7 +151,13 @@ at Google's published rates. See [eval/RESULTS.md](eval/RESULTS.md).
 | Family (member token) | `/api/family/household`, `state`, `pair-code`, `invite`, `alerts/:id` (+ `seen`, `resolved`, `report`, `reply`), `push`, `voice`, `events` (live), `demo`, `numbers` (report), `numbers/check` |
 | Partner (partner token) | `/api/partner/org`, `demo`, `overview`, `radar`, `roster`, `report`, `enroll`, `events` (live), `numbers`, `numbers/check` |
 
-Rate limits per IP and minute: 30 for AI routes, 10 for sign-ups, 240 otherwise.
+Plus `DELETE /api/family/household` (family: delete everything). Tokens are accepted only in the `Authorization`
+header, never in a URL.
+
+Rate limits per caller IP (`server/limits.js`, in memory; Redis at scale): AI routes 30/min, 300/day and 6 at once
+(30 at once in total); sign-ups 10/min; alerts and check reports 20/min; everything else 240/min. Behind a proxy the
+caller's IP is the entry the proxy appended to `X-Forwarded-For` (`TRUST_PROXY` hops from the right), so a forged
+header can't dodge the limits. The public impact numbers count only checks from phones paired with a real family.
 
 ## 5. Tests
 

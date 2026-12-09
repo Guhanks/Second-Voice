@@ -100,6 +100,8 @@ export default function Home({
         </button>
       </div>
 
+      <p className="ai-notice">{t(lang, 'aiNotice')}</p>
+
       {!profile && (
         <button type="button" className="connect-link" onClick={onConnect}>
           Connect to family

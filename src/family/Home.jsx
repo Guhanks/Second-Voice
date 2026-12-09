@@ -12,17 +12,19 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-export default function Home({ state, nav, refresh, offline, onLeaveDemo }) {
+export default function Home({ state, nav, refresh, offline, onLeaveDemo, enrollCode }) {
   const { household: h, me } = state;
   const [sheet, setSheet] = useState(null);
   const [invite, setInvite] = useState(null);
-  const phone = state.devices[0];
+  // The phone most recently in use (an old, re-paired phone mustn't show as "inactive").
+  const phone = [...state.devices].sort((a, b) => b.lastSeen - a.lastSeen)[0];
   const online = phone && Date.now() - phone.lastSeen < 10 * 60000;
   const newAlert = state.alerts.find((a) => a.status === 'new');
   const today = state.checkedInToday ? state.checkins[0] : null;
   const weekAgo = Date.now() - 7 * 86400000;
   const checkinsWeek = state.checkins.filter((c) => c.createdAt > weekAgo).length;
-  const scamsWeek = state.alerts.filter((a) => a.createdAt > weekAgo && a.risk === 'scam').length;
+  // Every scam the phone caught this week, including ones the elder chose not to share.
+  const scamsWeek = Math.max(state.week.byRisk?.scam || 0, state.alerts.filter((a) => a.createdAt > weekAgo && a.risk === 'scam').length);
   const call = telHref(h.elderPhone);
 
   const activity = [
@@ -64,6 +66,19 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo }) {
           <a href="/family" onClick={(e) => (e.preventDefault(), onLeaveDemo?.())}>
             Set up my own →
           </a>
+        </div>
+      )}
+
+      {enrollCode && !h.partner && (
+        <div className="note" style={{ marginBottom: 14 }}>
+          You opened a partner’s enrollment link, but this phone already looks after {h.elderName}.{' '}
+          {me.demo ? (
+            <a href="/family" onClick={(e) => (e.preventDefault(), onLeaveDemo?.())}>
+              Leave the demo and enroll →
+            </a>
+          ) : (
+            'To enroll another parent, open the link on a phone that isn’t signed in.'
+          )}
         </div>
       )}
 
@@ -223,7 +238,7 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo }) {
       )}
       {sheet === 'invite' && (
         <Sheet title="Invite family" onClose={() => setSheet(null)}>
-          <p className="muted">Anyone with this link can join and get {h.elderName}’s alerts. It works for 7 days.</p>
+          <p className="muted">Anyone with this link can join and get {h.elderName}’s alerts. It works once, for 2 days: make a new link for each person.</p>
           {invite === null ? (
             <div className="spin" />
           ) : invite ? (

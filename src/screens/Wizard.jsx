@@ -63,6 +63,11 @@ export default function Wizard({ settings, onSave, onFinish, onConnect }) {
             right away whether it is a scam. With their permission, you get an alert and can reply with your voice.
           </p>
           <p className="muted">Setup is done once, by the family.</p>
+          <p className="muted small">
+            <b>Privacy:</b> to understand your parent, what they say to Second Voice is sent to Google’s Gemini AI. Second
+            Voice keeps no recordings, and phone calls are heard only while they have <b>Listen to my call</b> open. On
+            Google’s free tier, Google may use it to improve its products.
+          </p>
           {onConnect && (
             <div className="wiz-choice">
               <button type="button" className="primary" onClick={onConnect}>

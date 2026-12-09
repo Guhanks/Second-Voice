@@ -3,13 +3,13 @@
 // paired "device" (token per device), paired by scanning a QR code from the
 // Family app. All functions return plain data; HTTP lives in router.js.
 import { isLang, LANGS } from '../src/lib/languages.js';
-import { getDb, hashToken, newCode, newId, newToken, now } from './db.js';
+import { dropHouseholds, getDb, hashToken, newCode, newId, newToken, now } from './db.js';
 import { checkedInToday, recentCheckins, setCheckinTime } from './checkin.js';
 import { publish } from './live.js';
 import { SCAM_TYPES } from './prompt.js';
 
 const PAIR_TTL_MS = 15 * 60 * 1000; // a QR code is valid for 15 minutes
-const INVITE_TTL_MS = 7 * 86400000;
+const INVITE_TTL_MS = 2 * 86400000; // an invite link works once, for 2 days
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export class HttpError extends Error {
@@ -118,7 +118,8 @@ export function updateHousehold(member, body) {
 
 function issueCode(householdId, kind, ttl) {
   const db = getDb();
-  db.prepare('DELETE FROM codes WHERE household_id = ? AND kind = ?').run(householdId, kind);
+  // A new QR code replaces the old one. Invites don't: each person gets their own link.
+  if (kind === 'pair') db.prepare("DELETE FROM codes WHERE household_id = ? AND kind = 'pair'").run(householdId);
   let code;
   do code = newCode(kind === 'pair' ? 6 : 8);
   while (db.prepare('SELECT 1 FROM codes WHERE code = ?').get(code));
@@ -155,16 +156,30 @@ export function pairDevice(body) {
   return { deviceId: id, token, profile: deviceProfile({ household_id: c.household_id }) };
 }
 
-/** Family app: a link to add another family member. */
+/** Family app: a link to add one more family member (single use: a forwarded link can't be reused). */
 export const createInvite = (member) => issueCode(member.household_id, 'invite', INVITE_TTL_MS);
 
 export function joinInvite(body) {
   const c = takeCode(body?.code, 'invite');
   const name = str(body?.name, 60);
   if (!name) throw new HttpError(400, 'name_required');
+  getDb().prepare('DELETE FROM codes WHERE code = ?').run(c.code);
   const token = newToken();
   const memberId = insertMember(c.household_id, name, str(body?.relation, 30), str(body?.phone, 20), token);
   return { householdId: c.household_id, memberId, token };
+}
+
+/**
+ * "Delete everything": the household and all its data, for every member and
+ * phone in it. Their tokens stop working at once; open apps are told.
+ */
+export function deleteHousehold(member, body) {
+  if (body?.confirm !== true) throw new HttpError(400, 'confirm_required');
+  const id = member.household_id;
+  dropHouseholds([id]);
+  publish('device', id, 'deleted', {});
+  publish('household', id, 'deleted', {});
+  return { ok: true, deleted: true };
 }
 
 export function removeDevice(member, deviceId) {
@@ -406,10 +421,10 @@ export function impactStats() {
   // Demo data never counts: demo families, and every household of a demo partner.
   const DEMO_HH =
     "SELECT household_id FROM members WHERE relation = 'demo' UNION SELECT id FROM households WHERE org_id IN (SELECT id FROM orgs WHERE demo = 1)";
-  const REAL = `household_id NOT IN (${DEMO_HH})`;
-  const checks = db
-    .prepare(`SELECT risk, language, source, latency_ms FROM events WHERE type = 'check' AND (household_id IS NULL OR ${REAL})`)
-    .all();
+  // Only checks from phones paired with a real family: an anonymous request can't inflate the totals.
+  const real = (col) => `${col} IS NOT NULL AND ${col} NOT IN (${DEMO_HH})`;
+  const REAL = real('household_id');
+  const checks = db.prepare(`SELECT risk, language, source, latency_ms FROM events WHERE type = 'check' AND ${REAL}`).all();
   const byRisk = {};
   const byLanguage = {};
   for (const c of checks) {
@@ -417,7 +432,7 @@ export function impactStats() {
     if (c.language) byLanguage[c.language] = (byLanguage[c.language] || 0) + 1;
   }
   const alerts = db
-    .prepare(`SELECT a.created_at, MIN(r.created_at) AS first_reply FROM alerts a LEFT JOIN replies r ON r.alert_id = a.id WHERE a.${REAL} GROUP BY a.id`)
+    .prepare(`SELECT a.created_at, MIN(r.created_at) AS first_reply FROM alerts a LEFT JOIN replies r ON r.alert_id = a.id WHERE ${real('a.household_id')} GROUP BY a.id`)
     .all();
   const replyMinutes = alerts.filter((a) => a.first_reply).map((a) => (a.first_reply - a.created_at) / 60000);
   return {
@@ -433,11 +448,11 @@ export function impactStats() {
     alertsSent: alerts.length,
     alertsAnswered: replyMinutes.length,
     medianReplyMinutes: replyMinutes.length ? Math.round(median(replyMinutes) * 10) / 10 : null,
-    since: db.prepare('SELECT MIN(created_at) AS t FROM events').get().t,
+    since: db.prepare(`SELECT MIN(created_at) AS t FROM events WHERE ${REAL}`).get().t,
     // Scam Number Network: how many numbers real families have flagged for everyone.
     network: db
       .prepare(`SELECT COUNT(DISTINCT hash) AS numbers, COUNT(DISTINCT household_id) AS families FROM scam_number_reports WHERE ${REAL}`)
       .get(),
-    liveCatches: count(`SELECT COUNT(*) AS n FROM events WHERE type = 'check' AND source = 'guard' AND risk = 'scam' AND (household_id IS NULL OR ${REAL})`),
+    liveCatches: count(`SELECT COUNT(*) AS n FROM events WHERE type = 'check' AND source = 'guard' AND risk = 'scam' AND ${REAL}`),
   };
 }

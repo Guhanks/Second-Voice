@@ -15,6 +15,24 @@ function VoiceRecorder({ state, refresh }) {
   const audioRef = useRef(null);
 
   useEffect(() => () => rec?.stop(), [rec]);
+  // Stop and free the playing clip when leaving the page.
+  useEffect(
+    () => () => {
+      audioRef.current?.pause();
+      if (audioRef.current?.src) URL.revokeObjectURL(audioRef.current.src);
+    },
+    [],
+  );
+
+  // Fetched with the sign-in header (never a token in the URL), then played.
+  async function play() {
+    audioRef.current?.pause();
+    if (audioRef.current?.src) URL.revokeObjectURL(audioRef.current.src);
+    const url = await familyApi.voiceAudio();
+    if (!url) return setMsg('Could not load the recording. Check the connection.');
+    audioRef.current = new Audio(url);
+    audioRef.current.play().catch(() => setMsg('Could not play the recording.'));
+  }
 
   async function start() {
     setMsg('');
@@ -61,8 +79,7 @@ function VoiceRecorder({ state, refresh }) {
       </p>
       {state.voice && !rec && (
         <div className="row" style={{ marginBottom: 10 }}>
-          <audio ref={audioRef} src={familyApi.voiceUrl()} preload="none" />
-          <button type="button" className="btn ghost" onClick={() => audioRef.current?.play()}>
+          <button type="button" className="btn ghost" onClick={play}>
             <Icon name="play" /> Play
           </button>
           <span className="muted small grow">
@@ -73,8 +90,12 @@ function VoiceRecorder({ state, refresh }) {
             className="icon-btn"
             aria-label="Delete recording"
             onClick={async () => {
-              await familyApi.deleteVoice();
-              refresh();
+              try {
+                await familyApi.deleteVoice();
+                refresh();
+              } catch {
+                setMsg('Could not delete the recording. Check the connection and try again.');
+              }
             }}
           >
             <Icon name="trash" />
@@ -95,7 +116,7 @@ function VoiceRecorder({ state, refresh }) {
   );
 }
 
-export default function Settings({ state, nav, refresh, onSignOut }) {
+export default function Settings({ state, nav, refresh, onSignOut, onDeleted }) {
   const h = state.household;
   const [form, setForm] = useState({
     elderName: h.elderName,
@@ -107,6 +128,7 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
     myPhone: state.me.phone || '',
   });
   const [saved, setSaved] = useState('');
+  const [deleting, setDeleting] = useState(null); // null | 'ask' | 'busy' | 'error'
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   useEffect(() => {
@@ -228,7 +250,7 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
               style={{ minHeight: 40, padding: '8px 12px' }}
               onClick={async () => {
                 if (window.confirm(`Disconnect this phone? ${h.elderName} will stop sending you alerts from it.`)) {
-                  await familyApi.removeDevice(d.id);
+                  await familyApi.removeDevice(d.id).catch(() => window.alert('Could not disconnect. Check the connection.'));
                   refresh();
                 }
               }}
@@ -295,12 +317,52 @@ export default function Settings({ state, nav, refresh, onSignOut }) {
         <p style={{ marginTop: 0 }}>
           You see a call’s details only when {h.elderName} says “yes, tell my family”. Otherwise you only see how many calls
           were checked. Phone calls are never recorded: Call Guard listens only while {h.elderName} has it open, and keeps
-          nothing. {h.elderName}’s voice is used only to answer, never stored. Alerts
-          and check-ins are deleted after 30 days; your voice message stays until you delete it.
+          nothing. Alerts and check-ins are deleted after 30 days; your voice message stays until you delete it.
         </p>
-        <button type="button" className="btn danger block" onClick={onSignOut}>
+        <p>
+          <b>Google’s AI.</b> To understand {h.elderName}, what they say to Second Voice (and, with Call Guard, the call on
+          speaker) is sent to Google’s Gemini AI. Second Voice does not keep the audio. While Second Voice runs on Google’s
+          free tier, Google may use it to improve its products.
+        </p>
+        <button type="button" className="btn ghost block" onClick={onSignOut}>
           Sign out of this phone
         </button>
+        {deleting === null ? (
+          <button type="button" className="btn danger block" style={{ marginTop: 10 }} onClick={() => setDeleting('ask')}>
+            <Icon name="trash" /> Delete everything
+          </button>
+        ) : (
+          <div className="note" style={{ marginTop: 10 }} role="alertdialog" aria-label="Delete everything">
+            <p style={{ marginTop: 0 }}>
+              This deletes {h.elderName}’s family on Second Voice for <b>every member</b>: names, numbers, alerts,
+              check-ins, your voice message, numbers you flagged, and the connection to {h.elderName}’s phone. It can’t be
+              undone.
+            </p>
+            {deleting === 'error' && <p className="error-msg">Could not delete. Check the connection and try again.</p>}
+            <div className="btn-row">
+              <button type="button" className="btn ghost" onClick={() => setDeleting(null)} disabled={deleting === 'busy'}>
+                Keep it
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                id="delete-everything"
+                disabled={deleting === 'busy'}
+                onClick={async () => {
+                  setDeleting('busy');
+                  try {
+                    await familyApi.deleteHousehold();
+                    onDeleted?.();
+                  } catch {
+                    setDeleting('error');
+                  }
+                }}
+              >
+                {deleting === 'busy' ? 'Deleting…' : 'Yes, delete everything'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

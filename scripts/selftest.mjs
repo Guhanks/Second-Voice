@@ -204,6 +204,8 @@ check('anonymous check counted', (await api('POST', '/api/device/check', { body:
 const pc2 = (await api('POST', '/api/family/pair-code', { token: other })).body;
 await api('POST', '/api/device/pair', { body: { code: pc2.code } });
 const elevenThirty = istDayStart() + (11 * 60 + 30) * 60000;
+check('a phone paired today is not "missed" (e.g. paired on stage after 11:00)', await notifyMissedCheckins(elevenThirty), 0);
+(await import('../server/db.js')).getDb().prepare('UPDATE devices SET created_at = created_at - 86400000').run(); // paired yesterday
 check('missed check-in noticed after 11:00 (only the household without one)', await notifyMissedCheckins(elevenThirty), 1);
 check('...and only once a day', await notifyMissedCheckins(elevenThirty + 600000), 0);
 check('nothing is "missed" before 11:00', await notifyMissedCheckins(istDayStart() + 10 * 3600000), 0);
@@ -475,6 +477,102 @@ check('reply audio without token', (await replyAudio(new URLSearchParams('id=1')
 check('replies is GET only', (await routeApi('POST', '/api/replies', {})).status, 405);
 check('unknown api route', (await routeApi('GET', '/api/nope')).status, 404);
 Object.assign(process.env, saved);
+
+// ---- Security: limits, tokens, Telegram chats, deleting a household ----
+{
+  const { clientIp, admit, resetLimitsForTests } = await import('../server/limits.js');
+  const keep = { ...process.env };
+  delete process.env.TRUST_PROXY;
+  check('direct caller: a forged X-Forwarded-For is ignored', clientIp({ 'x-forwarded-for': '6.6.6.6' }, '203.0.113.9'), '203.0.113.9');
+  check('behind a local proxy: the hop it appended counts, not the forged left part', clientIp({ 'x-forwarded-for': '6.6.6.6, 198.51.100.7' }, '127.0.0.1'), '198.51.100.7');
+  process.env.TRUST_PROXY = '2';
+  check('TRUST_PROXY=2 reads the second hop from the right', clientIp({ 'x-forwarded-for': '6.6.6.6, 198.51.100.7, 10.0.0.2' }, '10.0.0.3'), '198.51.100.7');
+  process.env.TRUST_PROXY = '0';
+  check('TRUST_PROXY=0 uses the socket address', clientIp({ 'x-forwarded-for': '198.51.100.7' }, '10.0.0.3'), '10.0.0.3');
+  delete process.env.TRUST_PROXY;
+
+  resetLimitsForTests();
+  process.env.AI_DAILY_PER_IP = '3';
+  const tries = [];
+  for (let i = 0; i < 4; i++) {
+    const g = admit('198.51.100.20', 'ai');
+    tries.push(g.error ? g.error.body.error : 'ok');
+    g.release?.();
+  }
+  check('AI calls per IP per day are capped', tries.join(','), 'ok,ok,ok,daily_limit');
+  check('...but not for this machine', admit('127.0.0.1', 'ai').error, undefined);
+  delete process.env.AI_DAILY_PER_IP;
+  resetLimitsForTests();
+  const held = [];
+  for (let i = 0; i < 6; i++) held.push(admit('198.51.100.21', 'ai'));
+  check('a 7th AI call at once from one IP is "busy"', admit('198.51.100.21', 'ai').error?.body.error, 'busy');
+  held.forEach((g) => g.release());
+  check('...and allowed again once one finishes', admit('198.51.100.21', 'ai').error, undefined);
+  resetLimitsForTests();
+
+  // Tokens only in the Authorization header, never in a URL.
+  const s1 = (await api('POST', '/api/family/household', { ip: '198.51.100.30', body: { elderName: 'Lata', memberName: 'Anil', elderLang: 'mr' } })).body;
+  check('a token in the URL is not accepted', (await api('GET', '/api/family/state', { query: { token: s1.token } })).status, 401);
+  check('...the header is', (await api('GET', '/api/family/state', { token: s1.token })).status, 200);
+
+  // Telegram: the bot only writes to chats the server owner listed.
+  process.env.TELEGRAM_BOT_TOKEN = 'test-token';
+  process.env.TELEGRAM_CHAT_ID = '111111';
+  delete process.env.TELEGRAM_ALLOWED_CHAT_IDS;
+  check('Telegram alert to a chat nobody allowed is refused', (await alert({ chatId: '999999', risk: 'scam' })).body.error, 'chat_not_allowed');
+  check('reading Telegram replies is off unless TELEGRAM_REPLIES=on', (await replies(new URLSearchParams())).body.error, 'not_configured');
+  check('an anonymous alert with a strange chat is not sent', (await api('POST', '/api/alert', { ip: '198.51.100.31', body: { chatId: '999999', verdict: { risk: 'scam' } } })).body.error, 'not_configured');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({}) }); // never reach Telegram from a test
+  check('an alert with an unreadable body is a 503, not a crash', (await api('POST', '/api/alert', { ip: '198.51.100.31', body: null })).status, 503);
+  globalThis.fetch = realFetch;
+  Object.assign(process.env, keep);
+  for (const k of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID']) if (!(k in keep)) delete process.env[k];
+
+  // Invite links work once.
+  const inv = (await api('POST', '/api/family/invite', { token: s1.token })).body.code;
+  check('an invite link joins one person', (await api('POST', '/api/family/join', { ip: '198.51.100.32', body: { code: inv, name: 'Meera' } })).status, 200);
+  check('...and not a second time', (await api('POST', '/api/family/join', { ip: '198.51.100.32', body: { code: inv, name: 'Stranger' } })).status, 404);
+  const inv2 = (await api('POST', '/api/family/invite', { token: s1.token })).body.code;
+  const inv3 = (await api('POST', '/api/family/invite', { token: s1.token })).body.code;
+  check('a new invite does not cancel an unused one', (await api('POST', '/api/family/join', { ip: '198.51.100.32', body: { code: inv2, name: 'Brother' } })).status, 200);
+  check('...both work', (await api('POST', '/api/family/join', { ip: '198.51.100.32', body: { code: inv3, name: 'Sister' } })).status, 200);
+
+  // Anonymous checks can't inflate the public numbers.
+  const before = (await api('GET', '/api/impact')).body.checks;
+  await api('POST', '/api/device/check', { ip: '198.51.100.33', body: { risk: 'scam', source: 'guard', latencyMs: 1 } });
+  check('an unpaired check does not change the public impact numbers', (await api('GET', '/api/impact')).body.checks, before);
+
+  // A real partner's enrollment code can't pull a demo family into its console.
+  const bank = (await api('POST', '/api/partner/org', { ip: '198.51.100.34', body: { name: 'Real Bank', adminName: 'Uma', kind: 'bank' } })).body.token;
+  const bankCode = (await api('GET', '/api/partner/enroll', { token: bank })).body.code;
+  await api('POST', '/api/family/demo', { ip: '198.51.100.34', body: { orgCode: bankCode } });
+  check('a demo family never counts for a real partner', (await api('GET', '/api/partner/overview', { token: bank })).body.elders, 0);
+
+  // "Delete everything".
+  const pc = (await api('POST', '/api/family/pair-code', { token: s1.token })).body.code;
+  const devTok = (await api('POST', '/api/device/pair', { ip: '198.51.100.35', body: { code: pc } })).body.token;
+  await api('POST', '/api/device/checkin', { token: devTok, body: { mood: 'well' } });
+  await api('POST', '/api/device/check', { token: devTok, body: { risk: 'scam', language: 'mr' } });
+  await api('POST', '/api/family/numbers', { token: s1.token, ip: '198.51.100.35', body: { number: '+91 97000 11122', scamType: 'fake_kyc' } });
+  check('delete needs an explicit confirm', (await api('DELETE', '/api/family/household', { token: s1.token, ip: '198.51.100.35', body: {} })).status, 400);
+  check('the family can delete their household', (await api('DELETE', '/api/family/household', { token: s1.token, ip: '198.51.100.35', body: { confirm: true } })).status, 200);
+  check('...their sign-in stops working', (await api('GET', '/api/family/state', { token: s1.token })).status, 401);
+  check("...so does the elder's phone", (await api('GET', '/api/device/profile', { token: devTok })).status, 401);
+  const { getDb: dbNow } = await import('../server/db.js');
+  const left = (sql) => dbNow().prepare(sql).get().n;
+  check('...and nothing of theirs is left',
+    [
+      "SELECT COUNT(*) AS n FROM members WHERE name IN ('Anil', 'Meera', 'Brother', 'Sister')",
+      "SELECT COUNT(*) AS n FROM households WHERE elder_name = 'Lata'",
+      "SELECT COUNT(*) AS n FROM checkins WHERE language = '' AND household_id NOT IN (SELECT id FROM households)",
+      "SELECT COUNT(*) AS n FROM events WHERE household_id IS NOT NULL AND household_id NOT IN (SELECT id FROM households)",
+    ].map(left).join(','),
+    '0,0,0,0',
+  );
+  const anyone = (await api('POST', '/api/family/household', { ip: '198.51.100.36', body: { elderName: 'X', memberName: 'Y' } })).body.token;
+  check('...a number only they reported is forgotten', (await api('GET', '/api/family/numbers/check', { token: anyone, query: { n: '9700011122' } })).body.reported, false);
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

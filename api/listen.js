@@ -2,10 +2,11 @@
 // and the Docker server). The body is raw WAV, so body parsing is turned off.
 import { listen, MAX_AUDIO_BYTES } from '../server/listen.js';
 import { readBody } from '../server/router.js';
+import { limited } from './_limit.js';
 
 export const config = { api: { bodyParser: false } };
 
-export default async function handler(req, res) {
+export default limited('ai', async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
   let audio;
   try {
@@ -16,4 +17,4 @@ export default async function handler(req, res) {
   const params = new URL(req.url, 'http://localhost').searchParams;
   const out = await listen({ audio, params });
   return res.status(out.status).json(out.body);
-}
+});

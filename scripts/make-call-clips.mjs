@@ -20,6 +20,11 @@ const VOICE = {
   caller: { voice: 'Charon', style: 'confident, fast and pushy, like an official in a hurry' },
   elder: { voice: 'Vindemiatrix', style: 'worried and a little out of breath, speaking slowly' },
 };
+// Genuine calls sound like ordinary calls, so a calm tone can't give the answer away either way.
+const CALM = {
+  caller: { voice: 'Charon', style: 'warm, calm and unhurried, an ordinary everyday phone call' },
+  elder: { voice: 'Vindemiatrix', style: 'relaxed and friendly, speaking slowly' },
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** One-pole filters, applied twice each: a cheap telephone band (300–3400 Hz). */
@@ -51,9 +56,9 @@ function telephone(x, rate) {
   return y;
 }
 
-async function voice(text, who) {
+async function voice(text, who, voices = VOICE) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const out = await synthesize(text, VOICE[who]);
+    const out = await synthesize(text, voices[who]);
     if (out.audio) {
       const { rate, samples } = parseWav(out.audio);
       const pcm = downsample(samples, rate, TARGET_RATE);
@@ -75,7 +80,7 @@ for (const c of calls) {
   try {
     const parts = [new Float32Array(TARGET_RATE)]; // 1 s of room before the first word
     for (const [who, text] of c.turns) {
-      parts.push(await voice(text, who));
+      parts.push(await voice(text, who, c.expect.includes('scam') ? VOICE : CALM));
       parts.push(new Float32Array(Math.round(TARGET_RATE * 0.6))); // a short pause between turns
       await sleep(3000);
     }

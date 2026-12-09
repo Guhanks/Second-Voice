@@ -3,7 +3,7 @@
 // /family/settings, /family/connect, /family/join?code=…
 import { useCallback, useEffect, useState } from 'react';
 import './family.css';
-import { familyApi, familyToken, setFamilyToken, signOut } from '../lib/familyApi.js';
+import { familyApi, familyToken, setFamilyToken, signOut, signOutFully } from '../lib/familyApi.js';
 import { registerSW, setManifest } from '../lib/pwa.js';
 import { Icon, RISK } from './ui.jsx';
 import Onboarding from './Onboarding.jsx';
@@ -84,6 +84,7 @@ export default function FamilyApp() {
       },
       missed: refresh,
       reply: refresh,
+      deleted: refresh, // another member deleted the household: the next refresh signs out
     });
     const poll = setInterval(refresh, 30000);
     return () => {
@@ -95,6 +96,14 @@ export default function FamilyApp() {
   const signedIn = (t) => {
     setFamilyToken(t);
     setToken(t);
+  };
+  // Sign out (or leave the demo): notifications for this family stop on this phone too.
+  const leave = async () => {
+    await signOutFully();
+    setToken(null);
+    setOnboarding(true);
+    setState(null);
+    nav(window.location.search.includes('org=') ? `/family${window.location.search}` : '/family');
   };
 
   if (path.startsWith('/family/join')) {
@@ -143,7 +152,8 @@ export default function FamilyApp() {
   const newAlerts = state.alerts.filter((a) => a.status === 'new').length;
   const alertMatch = path.match(/^\/family\/alert\/([\w-]+)/);
   let screen;
-  if (alertMatch) screen = <AlertDetail id={alertMatch[1]} state={state} nav={nav} refresh={refresh} health={health} />;
+  // key: a different alert gets a fresh page, never the previous alert's complaint or replies.
+  if (alertMatch) screen = <AlertDetail key={alertMatch[1]} id={alertMatch[1]} state={state} nav={nav} refresh={refresh} health={health} />;
   else if (path.startsWith('/family/alerts')) screen = <AlertsList state={state} nav={nav} />;
   else if (path.startsWith('/family/library')) screen = <Library />;
   else if (path.startsWith('/family/settings'))
@@ -152,7 +162,8 @@ export default function FamilyApp() {
         state={state}
         nav={nav}
         refresh={refresh}
-        onSignOut={() => {
+        onSignOut={leave}
+        onDeleted={() => {
           signOut();
           setToken(null);
           setOnboarding(true);
@@ -187,13 +198,8 @@ export default function FamilyApp() {
         nav={nav}
         refresh={refresh}
         offline={offline}
-        onLeaveDemo={() => {
-          signOut();
-          setToken(null);
-          setOnboarding(true);
-          setState(null);
-          nav('/family');
-        }}
+        onLeaveDemo={leave}
+        enrollCode={new URLSearchParams(window.location.search).get('org')}
       />
     );
 

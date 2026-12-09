@@ -13,7 +13,9 @@ export default function Roster({ tick }) {
   return (
     <Loaded state={state}>
       {(r) => {
-        const shown = filter === 'all' ? r.elders : r.elders.filter((e) => e.status === filter);
+        // A status that has just emptied out (live update) falls back to "All", never a blank table.
+        const active = filter !== 'all' && !r.counts[filter] ? 'all' : filter;
+        const shown = active === 'all' ? r.elders : r.elders.filter((e) => e.status === active);
         return (
           <>
             <header className="p-head">
@@ -23,13 +25,13 @@ export default function Roster({ tick }) {
               </div>
             </header>
             <div className="chips p-filters" role="group" aria-label="Filter by status">
-              <button type="button" className={`chip ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>
+              <button type="button" className={`chip ${active === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>
                 All · {r.elders.length}
               </button>
               {Object.keys(STATUS)
                 .filter((k) => r.counts[k])
                 .map((k) => (
-                  <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
+                  <button key={k} type="button" className={`chip ${active === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
                     {STATUS[k].label} · {r.counts[k]}
                   </button>
                 ))}

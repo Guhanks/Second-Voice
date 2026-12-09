@@ -241,7 +241,9 @@ export async function afterVerdict(io, { settings, verdict, transcript, lang, de
   // 3. Family alert, only on spoken (or tapped) consent -----------------------
   let heardFamily = false;
   if (name && verdict.risk !== 'safe') {
-    const answer = await askYesNo(io, lang, t(lang, 'askTell', { name }));
+    // Call Guard: the call may still be on speaker, so only a tap answers. A caller
+    // saying "no, don't tell anyone" must not be able to stop the family alert.
+    const answer = await askYesNo(io, lang, t(lang, 'askTell', { name }), { buttonsOnly: verdict.live === true });
     if (signal.aborted) return;
     if (answer === 'yes') {
       io.setAlert({ status: 'sending' });
@@ -316,9 +318,10 @@ async function awaitFamilyReply(io, settings, lang, name) {
 /**
  * Speak a question and take the first answer from voice OR the big Yes/No buttons.
  * The question is re-asked once if the spoken answer is unclear.
+ * buttonsOnly: the mic stays off (Call Guard: the caller may still be on speaker).
  * @returns {Promise<'yes'|'no'|null>}
  */
-async function askYesNo(io, lang, question) {
+async function askYesNo(io, lang, question, { buttonsOnly = false } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (io.signal.aborted) return null;
     io.show({ caption: question, interim: '' });
@@ -329,7 +332,9 @@ async function askYesNo(io, lang, question) {
     const ctl = new AbortController();
     const onAbort = () => ctl.abort();
     io.signal.addEventListener('abort', onAbort);
-    const voice = (await useCloudSpeech())
+    const voice = buttonsOnly
+      ? never
+      : (await useCloudSpeech())
       ? hearYesNoCloud(io, lang, question, ctl.signal)
       : listen({
           lang: LANGS[lang].bcp47,

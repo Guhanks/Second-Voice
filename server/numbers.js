@@ -66,6 +66,11 @@ export const DEMO_NET_ORG = 'org_demo_network';
 const VISIBLE = `(r.household_id NOT IN (${DEMO_HH}) OR r.household_id = :hh
   OR r.household_id IN (SELECT id FROM households WHERE org_id = :org)
   OR (:demo = 1 AND r.household_id IN (SELECT id FROM households WHERE org_id = '${DEMO_NET_ORG}')))`;
+// The scam type a viewer sees comes from the reports they can see (latest first),
+// so a demo report can never relabel a real number.
+const VISIBLE_TYPE = `(SELECT r2.scam_type FROM scam_number_reports r2
+   WHERE r2.hash = n.hash AND r2.scam_type IS NOT NULL AND ${VISIBLE.replaceAll('r.household_id', 'r2.household_id')}
+   ORDER BY r2.created_at DESC LIMIT 1)`;
 const viewerParams = (viewer = {}) => ({ hh: viewer.householdId || '', org: viewer.orgId || '', demo: viewer.demo ? 1 : 0 });
 
 // The demo network: made-up families (in a made-up demo org, never counted anywhere
@@ -103,7 +108,7 @@ export function ensureDemoNetwork(t = now()) {
 function describe(hash, viewer) {
   const row = getDb()
     .prepare(
-      `SELECT n.masked, n.scam_type, MIN(r.created_at) AS first_at, MAX(r.created_at) AS last_at, COUNT(*) AS families
+      `SELECT n.masked, ${VISIBLE_TYPE} AS scam_type, MIN(r.created_at) AS first_at, MAX(r.created_at) AS last_at, COUNT(*) AS families
          FROM scam_numbers n JOIN scam_number_reports r ON r.hash = n.hash
         WHERE n.hash = :hash AND ${VISIBLE} GROUP BY n.hash`,
     )
@@ -156,7 +161,7 @@ export function topNumbers(viewer = {}, { days = 30, limit = 15 } = {}) {
   const p = { ...viewerParams(viewer), since, limit };
   const rows = getDb()
     .prepare(
-      `SELECT n.masked, n.scam_type, MIN(r.created_at) AS first_at, MAX(r.created_at) AS last_at,
+      `SELECT substr(n.hash, 1, 12) AS id, n.masked, ${VISIBLE_TYPE} AS scam_type, MIN(r.created_at) AS first_at, MAX(r.created_at) AS last_at,
               COUNT(*) AS families,
               SUM(CASE WHEN r.household_id IN (SELECT id FROM households WHERE org_id = :org) THEN 1 ELSE 0 END) AS mine
          FROM scam_numbers n JOIN scam_number_reports r ON r.hash = n.hash
@@ -178,6 +183,7 @@ export function topNumbers(viewer = {}, { days = 30, limit = 15 } = {}) {
     reports: totals.reports,
     families: totals.families,
     numbers: rows.map((r) => ({
+      id: r.id, // a stable key for lists (two numbers can share a masked form)
       masked: r.masked,
       families: r.families,
       mine: r.mine || 0,

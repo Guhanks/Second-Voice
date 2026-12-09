@@ -49,13 +49,20 @@ export default function PartnerApp() {
       setTick((n) => n + 1);
       setFlash({ kind, ...data, id: Date.now() });
     };
-    return partnerApi.live({
+    const reload = () => setTick((n) => n + 1);
+    const stop = partnerApi.live({
+      hello: reload, // (re)connected: catch up on anything missed while the connection was down
       check: bump('check'),
       alert: bump('alert'),
       checkin: bump('checkin'),
       missed: bump('missed'),
       number: bump('number'),
     });
+    const poll = setInterval(reload, 60000); // safety net; also moves the "x min ago" labels
+    return () => {
+      stop();
+      clearInterval(poll);
+    };
   }, [token]);
 
   useEffect(() => {

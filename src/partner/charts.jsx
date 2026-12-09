@@ -21,6 +21,7 @@ function barPath(x, y, w, h, r = 4) {
 
 function niceMax(v) {
   if (v <= 4) return 4;
+  if (v < 10) return Math.ceil(v / 2) * 2; // even, so the middle tick is a whole number of calls
   const step = Math.pow(10, Math.floor(Math.log10(v)));
   return Math.ceil(v / step) * step;
 }

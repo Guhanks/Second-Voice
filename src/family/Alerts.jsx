@@ -204,8 +204,12 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
               type="button"
               className="btn green block"
               onClick={async () => {
-                setAlert(await familyApi.mark(alert.id, 'resolved'));
-                refresh();
+                try {
+                  setAlert(await familyApi.mark(alert.id, 'resolved'));
+                  refresh();
+                } catch {
+                  window.alert('Could not save. Check the connection and try again.');
+                }
               }}
             >
               <Icon name="check" /> Mark as sorted out

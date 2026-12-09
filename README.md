@@ -55,10 +55,26 @@ Copy `.env.example` to `.env`:
 | `GEMINI_MODEL` | A model to try first | `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` |
 | `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | The natural voice when a phone has none for the language | `gemini-3.8-flash-lite-tts`, voice `Sulafat` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Pin the push-notification keys (needed on hosts whose disk resets) | Generated on first start and stored in the database |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Optional extra alert channel | Not used; the Family app's push alerts are the main channel |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Optional extra alert channel. The bot only writes to chats listed here or in `TELEGRAM_ALLOWED_CHAT_IDS`; reading replies back needs `TELEGRAM_REPLIES=on` (single-family installs only) | Not used; the Family app's push alerts are the main channel |
+| `TRUST_PROXY` | How many proxies sit in front (Render, a tunnel), to find the caller's IP for rate limits | 1 if the direct peer has a private address, else 0 |
+| `AI_DAILY_PER_IP` | AI checks per IP per day | 300 (0 = no daily limit; this machine is exempt) |
 | `ALLOW_EMERGENCY_CALLS` | `true` lets the 1930 button really dial | The 1930 button is disabled (safe for testing and demos) |
 
-The browser never sees a secret.
+The browser never sees a secret. Never commit `.env` or put it in a zip you share; if a key ever leaves your machine,
+rotate it (Google AI Studio → API keys; Telegram: @BotFather → `/revoke`).
+
+## Security
+
+- **Sign-in tokens** are random 256-bit values, stored only as SHA-256 hashes, and sent only in the `Authorization`
+  header, never in a URL (live updates and audio are fetched with the header too).
+- **Rate limits** per caller IP (`server/limits.js`): AI 30/min, 300/day and 6 at once; sign-ups 10/min; alerts and
+  check reports 20/min. The IP is read from the proxy's own `X-Forwarded-For` entry, never the part a caller can forge.
+- **Headers** on every response: a strict Content-Security-Policy (same-origin only), `nosniff`, `no-referrer`,
+  no framing, microphone for this site only (`server/index.js`, `vercel.json`).
+- **Deletion:** Family → Settings → Delete everything removes the household and all its data at once (see
+  [PRIVACY.md](PRIVACY.md)).
+- **Known gap:** tokens live in the browser's `localStorage`, so an XSS bug could read them. React escapes all text and
+  the CSP blocks other scripts; moving to `HttpOnly` cookies (with CSRF protection) is on the list before launch.
 
 ## Deploy
 

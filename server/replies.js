@@ -9,15 +9,21 @@
 // Uses getUpdates (no webhook, so it also works on a laptop and in Docker).
 // offset=-100 keeps only the newest 100 updates; older ones are dropped by Telegram.
 
+import { telegramChat } from './alert.js';
+
 const API = 'https://api.telegram.org';
 const fail = (status, error) => ({ status, body: { error } });
 
+// Only chats the server owner allowed (see telegramChat): nobody can read
+// another chat's messages by guessing its id.
+// Reading replies is a single-family setup (TELEGRAM_REPLIES=on): anyone who can
+// reach the server could otherwise read that family's messages.
 function config(query) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = (query?.get('chatId') || process.env.TELEGRAM_CHAT_ID || '').trim();
-  if (!token || !chatId) return { error: fail(503, 'not_configured') };
-  if (!/^-?\d{3,20}$/.test(chatId)) return { error: fail(400, 'bad_chat_id') };
-  return { token, chatId };
+  if (process.env.TELEGRAM_REPLIES !== 'on') return { error: fail(503, 'not_configured') };
+  const chat = telegramChat(query?.get('chatId'));
+  if (chat.error) return chat;
+  if (!/^-?\d{3,20}$/.test(chat.chatId)) return { error: fail(400, 'bad_chat_id') };
+  return { token: process.env.TELEGRAM_BOT_TOKEN, chatId: chat.chatId };
 }
 
 async function recentMessages(token, chatId) {

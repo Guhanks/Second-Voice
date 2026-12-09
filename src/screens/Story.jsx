@@ -23,6 +23,7 @@ export default function Story({ lang, voiceMode, onHome }) {
   const run = useRef(null);
   const storyRef = useRef(null);
   const idxRef = useRef(0);
+  const alive = useRef(true); // false once the screen has closed: a late story must not start playing
 
   const stop = () => {
     run.current?.abort();
@@ -31,6 +32,7 @@ export default function Story({ lang, voiceMode, onHome }) {
   };
 
   async function play(from = idxRef.current, s = storyRef.current) {
+    if (!alive.current) return;
     stop();
     const ctl = new AbortController();
     run.current = ctl;
@@ -53,20 +55,26 @@ export default function Story({ lang, voiceMode, onHome }) {
     setPhase('loading');
     try {
       const s = await deviceApi.nextStory(lang, storyRef.current?.id);
+      if (!alive.current) return; // closed while the story was being written
       storyRef.current = s;
       idxRef.current = 0;
       setStory(s);
       setIdx(0);
       play(0, s);
     } catch {
+      if (!alive.current) return;
       setPhase('error');
       speak(t(lang, 'storyOffline'), lang, { mode: voiceMode });
     }
   }
 
   useEffect(() => {
+    alive.current = true;
     next();
-    return stop;
+    return () => {
+      alive.current = false;
+      stop();
+    };
   }, []);
 
   const parts = story ? [...story.paragraphs] : [];

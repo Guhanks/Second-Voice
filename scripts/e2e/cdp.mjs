@@ -49,8 +49,11 @@ export async function tab(browser, url, { mobile = true } = {}) {
   await new Promise((r) => (ws.onopen = r));
   let id = 0;
   const pending = new Map();
+  const blocked = []; // Content-Security-Policy violations, from the browser's log
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
+    if (d.method === 'Log.entryAdded' && /Content Security Policy/i.test(d.params?.entry?.text || ''))
+      blocked.push(`CSP: ${d.params.entry.text.slice(0, 200)}`);
     if (d.id && pending.has(d.id)) {
       pending.get(d.id)(d.result);
       pending.delete(d.id);
@@ -64,6 +67,7 @@ export async function tab(browser, url, { mobile = true } = {}) {
     });
   await cmd('Page.enable');
   await cmd('Runtime.enable');
+  await cmd('Log.enable');
   await cmd(
     'Emulation.setDeviceMetricsOverride',
     mobile ? { width: 412, height: 880, deviceScaleFactor: 1, mobile: true } : { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false },
@@ -91,7 +95,7 @@ export async function tab(browser, url, { mobile = true } = {}) {
   const click = (sel) => js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)}); if(!e) return false; e.click(); return true})()`);
   const clickText = (sel, text) =>
     js(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(sel)})].find(x=>x.textContent.includes(${JSON.stringify(text)})); if(!e) return false; e.click(); return true})()`);
-  const errors = async () => (await js('window.__errs')) || [];
+  const errors = async () => [...((await js('window.__errs')) || []), ...blocked];
   if (url) await go(url);
   return { cmd, js, go, shot, until, click, clickText, errors, close: () => ws.close() };
 }

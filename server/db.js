@@ -205,10 +205,48 @@ export function kvSet(k, v) {
   getDb().prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, v);
 }
 
+/**
+ * Delete households and everything of theirs: members (and their push
+ * addresses), phones, codes, alerts, replies, check-ins, the voice message,
+ * number reports and the anonymous check events.
+ */
+export function dropHouseholds(ids) {
+  if (!ids.length) return 0;
+  const d = getDb();
+  const events = d.prepare('DELETE FROM events WHERE household_id = ?');
+  const household = d.prepare('DELETE FROM households WHERE id = ?'); // the rest cascades
+  d.exec('BEGIN');
+  try {
+    for (const id of ids) {
+      events.run(id);
+      household.run(id);
+    }
+    // A number nobody reports any more is forgotten.
+    d.prepare('DELETE FROM scam_numbers WHERE hash NOT IN (SELECT hash FROM scam_number_reports)').run();
+    d.exec('COMMIT');
+  } catch (err) {
+    d.exec('ROLLBACK');
+    throw err;
+  }
+  return ids.length;
+}
+
 /** Delete everything older than the retention window, and expired codes. */
 export function purgeOld() {
   const d = getDb();
   const cutoff = now() - RETENTION_DAYS * 86400000;
+  // Demo copies (one per visitor: demo families, demo partners and their made-up
+  // households) go after the same window, with everything in them.
+  const demos = d
+    .prepare(
+      `SELECT id FROM households
+        WHERE (created_at < :cutoff AND id IN (SELECT household_id FROM members WHERE relation = 'demo'))
+           OR org_id IN (SELECT id FROM orgs WHERE demo = 1 AND id != 'org_demo_network' AND created_at < :cutoff)`,
+    )
+    .all({ cutoff })
+    .map((r) => r.id);
+  dropHouseholds(demos);
+  d.prepare("DELETE FROM orgs WHERE demo = 1 AND id != 'org_demo_network' AND created_at < ?").run(cutoff);
   d.prepare('DELETE FROM alerts WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM replies WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM checkins WHERE created_at < ?').run(cutoff);

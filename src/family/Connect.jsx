@@ -34,7 +34,9 @@ export default function Connect({ elderName, initialDevices, onPaired }) {
   // Countdown, and watch for the phone to appear.
   useEffect(() => {
     if (!pair || done) return undefined;
-    const tick = setInterval(() => setLeft(Math.max(0, Math.round((pair.expiresAt - Date.now()) / 1000))), 1000);
+    const update = () => setLeft(Math.max(0, Math.round((pair.expiresAt - Date.now()) / 1000)));
+    update(); // straight away: a new code must not show "expired" for its first second
+    const tick = setInterval(update, 1000);
     const watch = setInterval(async () => {
       try {
         const s = await familyApi.state();

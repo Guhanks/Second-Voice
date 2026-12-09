@@ -8,6 +8,13 @@ import { record, recorderSupported, releaseMic } from './recorder.js';
 import { deviceApi } from './deviceApi.js';
 
 const never = new Promise(() => {});
+// Resolves with null after `ms`, or at once when the signal aborts (X pressed): a
+// cancelled check-in must not linger and later switch off the next check's mic.
+const timeoutOrAbort = (ms, signal) =>
+  new Promise((r) => {
+    const id = setTimeout(() => r(null), ms);
+    signal.addEventListener('abort', () => (clearTimeout(id), r(null)), { once: true });
+  });
 const TAPPED = {
   well: { mood: 'well', needsHelp: false, note: 'Tapped “I’m well”.' },
   okay: { mood: 'okay', needsHelp: false, note: 'Tapped “Not so well”.' },
@@ -39,22 +46,23 @@ export async function runCheckin(io, { lang, name }) {
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal.addEventListener('abort', onAbort);
-  const timeout = new Promise((r) => setTimeout(() => r(null), 45000));
+  const timeout = timeoutOrAbort(45000, ctl.signal);
   let heard = null;
   let choice = null;
   // First answer wins: their voice, a button, or nothing for 45 s.
   const first = await Promise.race([tapped.then((c) => ({ c })), hearCheckin(io, lang, ctl.signal).then((v) => ({ v })), timeout]);
   ctl.abort();
   signal.removeEventListener('abort', onAbort);
+  if (signal.aborted) return 'cancelled'; // the app has already moved on: leave its mic alone
   releaseMic();
-  if (signal.aborted) return 'cancelled';
   if (first?.c) choice = first.c;
   else if (first?.v) heard = first.v;
   else {
     // Voice wasn't clear: the three buttons stay up for one more try.
     io.show({ mode: 'listen', caption: t(lang, 'checkinAsk') });
-    choice = await Promise.race([tapped, new Promise((r) => setTimeout(() => r(null), 30000))]);
+    choice = await Promise.race([tapped, timeoutOrAbort(30000, signal)]);
   }
+  if (signal.aborted) return 'cancelled';
   io.clearChoice();
   if (!heard && !choice) return 'cancelled';
 

@@ -1188,3 +1188,13 @@ button {
     animation: none;
   }
 }
+
+/* Where the elder's words go, said once under the big button. */
+.ai-notice {
+  margin: 14px auto 0;
+  max-width: 36ch;
+  text-align: center;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  opacity: 0.72;
+}

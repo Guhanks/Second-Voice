@@ -24,6 +24,33 @@ const MIME = {
   '.wav': 'audio/wav',
 };
 
+// Sent with every response. The app loads nothing from other sites: scripts, styles,
+// images and API calls are all same-origin. 'blob:' scripts = the microphone's
+// AudioWorklet; 'unsafe-inline' styles = React style props.
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self'",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+export const SECURITY_HEADERS = {
+  'content-security-policy': CSP,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  'cross-origin-opener-policy': 'same-origin',
+  'permissions-policy': 'microphone=(self), camera=(), geolocation=(), payment=(), usb=()',
+};
+
 function send(res, status, body, headers = {}) {
   res.writeHead(status, headers);
   res.end(body);
@@ -56,6 +83,9 @@ async function serveStatic(pathname, res) {
 }
 
 async function handle(req, res) {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  // Behind Render or a tunnel the page is HTTPS: tell browsers to stay on it.
+  if (req.headers['x-forwarded-proto'] === 'https') res.setHeader('strict-transport-security', 'max-age=15552000');
   let url;
   try {
     url = new URL(req.url, 'http://localhost');

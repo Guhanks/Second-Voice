@@ -176,7 +176,8 @@ function LocalSetup({ settings, onSave, onRunWizard }) {
         </label>
         <p className="muted small">
           The contact sends /start to your bot, then gets their ID from @userinfobot. Leave empty to use TELEGRAM_CHAT_ID from
-          the server. Voice notes they send back to the bot are played to the elder.
+          the server; any other ID must be listed in TELEGRAM_ALLOWED_CHAT_IDS. With TELEGRAM_REPLIES=on, voice notes they
+          send back to the bot are played to the elder.
         </p>
         <label>
           Contact's phone, with country code (call button, WhatsApp/SMS fallback)

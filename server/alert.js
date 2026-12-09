@@ -4,11 +4,30 @@ import { buildAlertText } from '../src/lib/alertText.js';
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
+/**
+ * The Telegram chat a request may use. The bot only writes to (and reads from)
+ * chats the server owner listed in TELEGRAM_CHAT_ID / TELEGRAM_ALLOWED_CHAT_IDS,
+ * so a stranger's request can't point it at another chat or read someone else's.
+ * Returns { chatId } or { error: response }.
+ */
+export function telegramChat(requested) {
+  const fallback = (process.env.TELEGRAM_CHAT_ID || '').trim();
+  const allowed = new Set(
+    [fallback, ...String(process.env.TELEGRAM_ALLOWED_CHAT_IDS || '').split(',')].map((s) => s.trim()).filter(Boolean),
+  );
+  const want = str(requested, 64).trim();
+  const chatId = want || fallback;
+  if (!process.env.TELEGRAM_BOT_TOKEN || !chatId) return { error: { status: 503, body: { error: 'not_configured' } } };
+  if (!/^-?\d{3,20}$/.test(chatId) && !/^@\w{4,64}$/.test(chatId)) return { error: { status: 400, body: { error: 'bad_chat_id' } } };
+  if (!allowed.has(chatId)) return { error: { status: 403, body: { error: 'chat_not_allowed' } } };
+  return { chatId };
+}
+
 export async function alert(body) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = (str(body?.chatId, 64) || process.env.TELEGRAM_CHAT_ID || '').trim();
-  if (!token || !chatId) return { status: 503, body: { error: 'not_configured' } };
-  if (!/^-?\d{3,20}$/.test(chatId) && !/^@\w{4,64}$/.test(chatId)) return { status: 400, body: { error: 'bad_chat_id' } };
+  const chat = telegramChat(body?.chatId);
+  if (chat.error) return chat.error;
+  const { chatId } = chat;
 
   const text = buildAlertText({
     elderName: str(body?.elderName, 60),

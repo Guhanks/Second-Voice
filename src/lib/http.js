@@ -10,6 +10,7 @@ export class ApiError extends Error {
 
 /** JSON API call. Throws ApiError on a non-2xx answer. */
 export async function api(path, { method = 'GET', body, token, raw, type, signal, timeoutMs = 15000 } = {}) {
+  if (signal?.aborted) throw new ApiError(0, 'aborted');
   const headers = {};
   if (token) headers.authorization = `Bearer ${token}`;
   let payload;
@@ -67,36 +68,77 @@ export const store = {
 };
 
 /**
- * Live server events with automatic reconnect. Returns a stop function.
- * handlers: { [eventName]: (data) => void }
+ * Live server events (Server-Sent Events) with automatic reconnect. Returns a
+ * stop function. Read with fetch rather than EventSource so the sign-in token
+ * travels in the Authorization header, never in the URL.
+ * handlers: { [eventName]: (data) => void }; token: () => string | null
  */
-export function liveEvents(url, handlers) {
-  let es = null;
+export function liveEvents(url, handlers, token) {
   let stopped = false;
   let retry = 1000;
-  const open = () => {
-    if (stopped || typeof EventSource === 'undefined') return;
-    es = new EventSource(url);
-    es.addEventListener('hello', () => (retry = 1000));
-    for (const [name, fn] of Object.entries(handlers)) {
-      es.addEventListener(name, (e) => {
-        try {
-          fn(JSON.parse(e.data));
-        } catch {
-          /* ignore a malformed event */
-        }
-      });
+  let ctl = null;
+  const dispatch = (block) => {
+    let event = 'message';
+    const data = [];
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
     }
-    es.onerror = () => {
-      es.close();
-      if (!stopped) setTimeout(open, (retry = Math.min(retry * 2, 30000)));
-    };
+    if (!data.length) return; // a keep-alive comment
+    if (event === 'hello') retry = 1000;
+    const fn = handlers[event];
+    if (!fn) return;
+    try {
+      fn(JSON.parse(data.join('\n')));
+    } catch {
+      /* ignore a malformed event */
+    }
+  };
+  const open = async () => {
+    if (stopped || typeof fetch === 'undefined') return;
+    ctl = new AbortController();
+    try {
+      const t = token?.();
+      const res = await fetch(url, {
+        headers: { accept: 'text/event-stream', ...(t ? { authorization: `Bearer ${t}` } : {}) },
+        cache: 'no-store',
+        signal: ctl.signal,
+      });
+      if (!res.ok || !res.body) throw new Error(`http_${res.status}`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          dispatch(buf.slice(0, i));
+          buf = buf.slice(i + 2);
+        }
+      }
+    } catch {
+      /* dropped, refused or stopped: retry below unless stopped */
+    }
+    if (!stopped) setTimeout(open, (retry = Math.min(retry * 2, 30000)));
   };
   open();
   return () => {
     stopped = true;
-    es?.close();
+    ctl?.abort();
   };
+}
+
+/** Fetch audio with the sign-in header; returns an object URL (revoke it when done) or null. */
+export async function audioUrl(path, token, { signal } = {}) {
+  try {
+    const res = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {}, cache: 'no-store', signal });
+    if (!res.ok) return null;
+    return URL.createObjectURL(await res.blob());
+  } catch {
+    return null;
+  }
 }
 
 /** Tel: link from any typed Indian number ("98765 43210", "+91-98765-43210"). */

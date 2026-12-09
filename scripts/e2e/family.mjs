@@ -105,7 +105,28 @@ try {
   check('impact page renders', await I.until(`!!document.querySelector('.lp-numbers')`, 8000));
   await I.shot('impact');
 
-  const errs = [...(await F.errors()), ...(await E.errors())];
+  // ---- The elder's home says where their words go, before anything is recorded
+  check('elder home: "sent to Google\u2019s AI" notice', await E.until(`(document.querySelector('.ai-notice')||{}).textContent?.includes('Google')`, 8000));
+  await E.shot('elder-home-notice');
+
+  // ---- Delete everything: the family's data goes, and the elder's phone is told live
+  const errsBefore = [...(await F.errors()), ...(await E.errors())];
+  const famToken = await F.js(`localStorage.getItem('sv.family.token')`);
+  await F.go(`${BASE}/family/settings`);
+  await F.until(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Delete everything'))`);
+  await F.clickText('button', 'Delete everything');
+  check(
+    'delete asks first, and says it is for every member',
+    await F.until(`document.body.textContent.includes('every member')`, 5000),
+    await F.js(`Promise.race([fetch('/api/family/state',{headers:{authorization:'Bearer '+localStorage.getItem('sv.family.token')}}).then(r=>'state '+r.status),new Promise(r=>setTimeout(()=>r('state fetch hung 8s'),8000))])`),
+  );
+  await F.shot('fam-delete-confirm');
+  await F.click('#delete-everything');
+  check('after deleting, the family app starts again', await F.until(`!document.querySelector('.f-nav') && document.body.textContent.includes('demo family')`, 10000));
+  check("the elder's phone is unpaired live", await E.until(`!!document.querySelector('.connect-link')`, 15000));
+  check('the old sign-in no longer works', (await fetch(`${BASE}/api/family/state`, { headers: { authorization: `Bearer ${famToken}` } })).status === 401);
+
+  const errs = [...errsBefore, ...(await F.errors()), ...(await E.errors())];
   check('no JavaScript errors', errs.length === 0, errs.join(' | '));
   console.log(`
 Screenshots in ${OUT}`);

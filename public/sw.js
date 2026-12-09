@@ -3,7 +3,7 @@
 //  - notificationclick: opens the alert in the Family app
 //  - offline: pages open without internet after one visit (network first,
 //    falling back to the cached copy); API calls are never cached.
-const CACHE = 'sv-v2';
+const CACHE = 'sv-v3'; // bump to drop every older copy
 const SHELL = ['/app', '/family', '/'];
 
 self.addEventListener('install', (e) => {
@@ -42,8 +42,9 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Built files have hashed names: cache first, they never change.
-  if (url.pathname.startsWith('/assets/') || /\.(svg|png|webmanifest|json)$/.test(url.pathname)) {
+  // Built files have hashed names: cache first, they never change. JSON (eval results,
+  // demo transcripts) changes between deploys, so it is never served from this cache.
+  if (url.pathname.startsWith('/assets/') || /\.(svg|png|webmanifest)$/.test(url.pathname)) {
     e.respondWith(
       caches.match(e.request).then(
         (hit) =>
