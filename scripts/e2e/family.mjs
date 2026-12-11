@@ -64,7 +64,7 @@ try {
   await F.click('.urgent');
   check('family: alert detail opens', await F.until(`!!document.querySelector('.risk-hero')`, 8000));
   check('alert shows the elder’s own Tamil words', await F.until(`(document.querySelector('.quote')||{}).textContent?.includes('போலீஸ்')`, 8000));
-  check('1930 call button is disabled during testing', await F.js(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('disabled during testing') && b.disabled)`));
+  check('1930 call button does not dial in the demo', await F.js(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('does not dial') && b.disabled)`));
   await F.clickText('button', 'Prepare the complaint');
   check('1930 complaint draft generated', await F.until(`(document.querySelector('.report-text')||{}).textContent?.includes('Category:')`, 8000));
   await F.shot('fam-alert-detail');

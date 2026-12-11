@@ -8,11 +8,18 @@ import { familyApi } from '../lib/familyApi.js';
 import { SCAM_TYPE_LABEL } from '../lib/history.js';
 import { Icon, timeAgo } from './ui.jsx';
 
-const ERR = { bad_number: 'That doesn’t look like a phone number.' };
+const ERR = {
+  bad_number: 'That doesn’t look like a phone number.',
+  toll_free:
+    'That’s a toll-free (1800 / 1860) number, an official company line, so it can’t be flagged here. If a caller used it to ask for an OTP or money, report it to the government on Chakshu (sancharsaathi.gov.in).',
+};
 // The government's own reporting for fraud calls and SMS (Chakshu, on Sanchar Saathi).
 const CHAKSHU = 'https://sancharsaathi.gov.in/';
 
 const families = (n) => `${n} ${n === 1 ? 'family has' : 'families have'}`;
+const familyCount = (n) => (n === 1 ? '1 family' : `${n} families`);
+// Must match CONFIRMED_AT in server/numbers.js.
+const CONFIRMED_AT = 3;
 
 export function ReportNumber({ scamType, elderName }) {
   const [number, setNumber] = useState('');
@@ -41,6 +48,7 @@ export function ReportNumber({ scamType, elderName }) {
         </b>
         <span>
           {families(done.families)} now reported <span className="mono">{done.masked}</span>. Anyone who checks it will be warned.
+          {!done.confirmed && ` It shows as confirmed once ${CONFIRMED_AT} families report it.`}
         </span>
         <a className="small" href={CHAKSHU} target="_blank" rel="noreferrer">
           Also report it to the government (Chakshu, on Sanchar Saathi) →
@@ -116,15 +124,31 @@ export function CheckNumber({ check = familyApi.checkNumber } = {}) {
       {error && <p className="error-msg">{error}</p>}
       {result?.reported && (
         <div className="num-result danger" role="status">
-          <b>⚠️ Reported as a scam by {result.families === 1 ? '1 family' : `${result.families} families`}</b>
+          <b>
+            ⚠️ Reported as a scam by {familyCount(result.families)}
+            {result.confirmed ? '' : ' (not yet confirmed)'}
+          </b>
           <span>
             <span className="mono">{result.masked}</span>
             {result.scamType ? ` · ${SCAM_TYPE_LABEL[result.scamType] || 'Scam'}` : ''} · last reported {timeAgo(result.lastAt)}
           </span>
-          <span>Don’t call it back. If it calls your parent, they should hang up.</span>
+          <span>
+            {result.confirmed
+              ? 'Don’t call it back. If it calls your parent, they should hang up.'
+              : `One report is a warning, not proof. Don’t call it back or share anything until you’re sure; it shows as confirmed once ${CONFIRMED_AT} families report it.`}
+          </span>
         </div>
       )}
-      {result && !result.reported && (
+      {result?.tollFree && (
+        <div className="num-result clear" role="status">
+          <b>{result.masked} is a toll-free company number</b>
+          <span>
+            Official 1800 / 1860 lines can’t be flagged. Scammers can fake the caller ID, so if a call asks for an OTP or
+            money, hang up and call the number printed on the bank card or passbook.
+          </span>
+        </div>
+      )}
+      {result && !result.reported && !result.tollFree && (
         <div className="num-result clear" role="status">
           <b>No reports yet for {result.masked}</b>
           <span>That doesn’t make it safe: never share an OTP or send money because a caller asks.</span>

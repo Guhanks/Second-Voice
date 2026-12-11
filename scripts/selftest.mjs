@@ -269,6 +269,12 @@ check('impact counts are anonymous totals', JSON.stringify(Object.keys((await ap
   check('live feed shows the scam type', ov.recent.map((r) => r.scamType).join(), ',digital_arrest');
   const rd = (await api('GET', '/api/partner/radar', { token: pt })).body;
   check('radar counts flagged calls by type', `${rd.flagged}/${rd.types[0].type}/${rd.types[0].thisWeek}`, '1/digital_arrest/1');
+  // A "be careful" call's type is only the AI's guess (a real LIC reminder came back as "fake KYC"):
+  // it is still counted as flagged, but never as that scam type.
+  await api('POST', '/api/device/check', { token: dev1, body: { risk: 'suspicious', scamType: 'fake_kyc', language: 'ta', latencyMs: 2500 } });
+  const rd2 = (await api('GET', '/api/partner/radar', { token: pt })).body;
+  check('a "be careful" call is flagged but not counted as its guessed scam type',
+    `${rd2.flagged}/${rd2.types.some((x) => x.type === 'fake_kyc')}/${rd2.types.find((x) => x.type === 'unclear')?.total}`, '2/false/1');
   const ro = (await api('GET', '/api/partner/roster', { token: pt })).body;
   check('roster shows only families who agreed to share', `${ro.elders.length}/${ro.hidden}/${ro.elders[0].name}`, '1/1/Kamala');
   check('roster puts "needs help" first', ro.elders[0].status, 'help');
@@ -320,6 +326,14 @@ check('sign-up endpoints are rate limited', limited > 0, true);
   await api('POST', '/api/family/numbers', { token: c, ip: N, body: { number: '9812345678' } });
   const seen = (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '98123 45678' } })).body;
   check('family B is warned: reported by 2 families, digital arrest', `${seen.reported}/${seen.families}/${seen.scamType}`, 'true/2/digital_arrest');
+  check('2 families is not yet confirmed', seen.confirmed, false);
+
+  // Official toll-free (1800) and shared-cost (1860) lines can't be flagged: no poisoning a bank's helpline.
+  for (const tf of ['1800 202 6161', '+91 1860 267 6161', '1800 1234'])
+    check(`toll-free ${tf} can't be flagged`, (await api('POST', '/api/family/numbers', { token: a, ip: '9.9.9.11', body: { number: tf } })).body.error, 'toll_free');
+  const tfCheck = (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '1800-202-6161' } })).body;
+  check('checking a toll-free number says so', `${tfCheck.reported}/${tfCheck.tollFree}`, 'false/true');
+  check('a landline with a 1xx code is not mistaken for toll-free', (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '0180 2345678' } })).body.tollFree, undefined);
   const { getDb: db } = await import('../server/db.js');
   check('only a keyed hash and a masked form are stored', JSON.stringify(db().prepare('SELECT * FROM scam_numbers').all()).includes('9812345678'), false);
   const after = (await api('GET', '/api/impact')).body.network;
@@ -329,13 +343,29 @@ check('sign-up endpoints are rate limited', limited > 0, true);
   const demoFam = (await api('POST', '/api/family/demo', { ip: N })).body.token;
   const demoSees = (await api('GET', '/api/family/numbers/check', { token: demoFam, query: { n: '+91 55500 12345' } })).body;
   check('a demo family sees the demo network (9 families)', `${demoSees.reported}/${demoSees.families}`, 'true/9');
+  check('9 families: confirmed', demoSees.confirmed, true);
   check('a real family never sees demo reports', (await api('GET', '/api/family/numbers/check', { token: b, query: { n: '5550012345' } })).body.reported, false);
   check('demo reports never count in public impact', (await api('GET', '/api/impact')).body.network.families, after.families);
+
+  // The elder's own phone can check a number (for a future CallScreeningService, before the phone rings).
+  const pairTo = async (token) => {
+    const code = (await api('POST', '/api/family/pair-code', { token })).body.code;
+    return (await api('POST', '/api/device/pair', { ip: '9.9.9.10', body: { code } })).body.token;
+  };
+  const devB = await pairTo(b);
+  check('elder phone number check needs the phone token', (await api('GET', '/api/device/numbers/check', { token: b, query: { n: '9812345678' } })).status, 401);
+  const devSees = (await api('GET', '/api/device/numbers/check', { token: devB, query: { n: '+91 98123 45678' } })).body;
+  check('elder phone is warned: reported by 2 families, masked', `${devSees.reported}/${devSees.families}/${devSees.masked}`, 'true/2/+91 98XXX XX678');
+  check('elder phone refuses a non-number', (await api('GET', '/api/device/numbers/check', { token: devB, query: { n: '12' } })).status, 400);
+  check('a real elder phone never sees demo reports', (await api('GET', '/api/device/numbers/check', { token: devB, query: { n: '5550012345' } })).body.reported, false);
+  const devDemo = await pairTo(demoFam);
+  check('a demo elder phone sees the demo network', (await api('GET', '/api/device/numbers/check', { token: devDemo, query: { n: '5550012345' } })).body.families, 9);
 
   // Partners: the network's top numbers (masked) and how many came from their own families.
   const org = (await api('POST', '/api/partner/org', { ip: N, body: { name: 'Lakeview RWA', adminName: 'Ram', kind: 'rwa' } })).body.token;
   const top = (await api('GET', '/api/partner/numbers', { token: org })).body;
   check('partner sees the reported number, masked', top.numbers.some((x) => x.masked === '+91 98XXX XX678' && x.families === 2 && x.mine === 0), true);
+  check('partner sees it as unconfirmed (2 families)', top.numbers.find((x) => x.masked === '+91 98XXX XX678')?.confirmed, false);
   check('a real partner sees no demo numbers', top.numbers.some((x) => x.masked.startsWith('+91 55')), false);
   check('partner can check a number', (await api('GET', '/api/partner/numbers/check', { token: org, query: { n: '9812345678' } })).body.families, 2);
   const demoOrg = (await api('POST', '/api/partner/demo', { ip: N })).body.token;

@@ -84,5 +84,6 @@ export const SCAM_TYPE_LABEL = {
   relative_in_trouble: 'Relative in trouble',
   investment_or_job: 'Investment / job offer',
   other: 'Other',
+  unclear: '“Be careful” calls (type not clear)',
   none: 'Not a scam',
 };

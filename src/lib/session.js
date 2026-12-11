@@ -41,16 +41,19 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) 
 
 /**
  * Silence feels like a crash to a worried elder. If the answer takes longer than
- * 6 s (the free AI tier is sometimes busy), say "Still checking, please wait" once.
+ * 6 s (the free AI tier is sometimes busy), say "Still checking, please wait",
+ * and again every 10 s after that, so a slow answer is never a long silence.
  */
 async function withPatience(io, lang, promise) {
   let done = false;
-  const timer = setTimeout(() => {
-    if (!done && !io.signal.aborted) {
-      io.show({ caption: t(lang, 'stillChecking') });
-      io.say(t(lang, 'stillChecking'), lang).catch(() => {});
-    }
-  }, 6000);
+  let timer;
+  const remind = () => {
+    if (done || io.signal.aborted) return;
+    io.show({ caption: t(lang, 'stillChecking') });
+    io.say(t(lang, 'stillChecking'), lang).catch(() => {});
+    timer = setTimeout(remind, 10000);
+  };
+  timer = setTimeout(remind, 6000);
   try {
     return await promise;
   } finally {

@@ -115,6 +115,11 @@ function alertsSince(orgId, since) {
 
 const flagged = (c) => c.risk === 'scam' || c.risk === 'suspicious';
 const typeOf = (c) => (c.scam_type && c.scam_type !== 'none' ? c.scam_type : 'other');
+// On the radar a scam type counts only when the call was judged a scam. A "be careful"
+// call's type is the AI's guess (a real LIC reminder can come back as "fake KYC"), so
+// those go in their own row and never make a scam type look like it is rising.
+const radarType = (c) => (c.risk === 'scam' ? typeOf(c) : 'unclear');
+const NO_TREND = new Set(['other', 'unclear']);
 
 /** Headline numbers, a 30-day daily series and the latest checks (no words). */
 export function overview(admin, t = now()) {
@@ -181,7 +186,8 @@ export function overview(admin, t = now()) {
 }
 
 /**
- * Scam Radar: flagged calls (scam or suspicious) by type over the last 4 weeks.
+ * Scam Radar: flagged calls (scam or suspicious) by type over the last 4 weeks
+ * ("be careful" calls in one row of their own, see radarType).
  * "Rising" = this week is at least 3 and more than 1.5x the average of the 3 weeks before.
  */
 export function radar(admin, t = now()) {
@@ -200,7 +206,7 @@ export function radar(admin, t = now()) {
       langs.set(c.language, l);
     }
     if (!flagged(c)) continue;
-    const k = typeOf(c);
+    const k = radarType(c);
     const row = types.get(k) || { type: k, weekly: Array(WEEKS).fill(0), scam: 0, suspicious: 0 };
     row.weekly[w]++;
     row[c.risk]++;
@@ -209,7 +215,7 @@ export function radar(admin, t = now()) {
   const out = [...types.values()].map((r) => {
     const thisWeek = r.weekly[WEEKS - 1];
     const before = r.weekly.slice(0, WEEKS - 1).reduce((a, b) => a + b, 0) / (WEEKS - 1);
-    return { ...r, total: r.weekly.reduce((a, b) => a + b, 0), thisWeek, rising: thisWeek >= 3 && thisWeek > 1.5 * before };
+    return { ...r, total: r.weekly.reduce((a, b) => a + b, 0), thisWeek, rising: !NO_TREND.has(r.type) && thisWeek >= 3 && thisWeek > 1.5 * before };
   });
   out.sort((a, b) => b.total - a.total);
   return {

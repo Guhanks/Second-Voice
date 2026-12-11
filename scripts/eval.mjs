@@ -6,6 +6,9 @@
 //   - tokens per check, and the cost per check at Google's published prices
 // Cases: eval/cases.json (the core 8) + eval/suite.json (34 more, all 13 languages).
 // `npm run eval -- --audio` also sends the recorded clips in eval/audio through /api/listen.
+// `npm run eval -- --real` runs ONLY real people's recordings in eval/real-audio (never committed),
+//   named <case id>--<anonymous speaker>.wav, e.g. scam-ta-digital-arrest--elder01.wav, and
+//   writes eval/REAL-VOICES.md. RESULTS.md and the text cases are left alone.
 // Writes eval/RESULTS.md. Uses GEMINI_API_KEY from .env.
 // The transcripts are written by us and voiced by Gemini TTS: not yet real elders.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -13,6 +16,7 @@ import { analyze } from '../server/analyze.js';
 import { listen } from '../server/listen.js';
 import { recentUsage } from '../server/gemini.js';
 import { LANGS } from '../src/lib/languages.js';
+import { toAppWav } from './wav.mjs';
 
 if (existsSync('.env')) {
   for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
@@ -135,6 +139,51 @@ function section(title, s, rows) {
     '',
   ];
   return lines.join('\n');
+}
+
+if (process.argv.includes('--real')) {
+  const DIR = 'eval/real-audio';
+  const byId = Object.fromEntries(cases.map((c) => [c.id, c]));
+  const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.toLowerCase().endsWith('.wav')) : [];
+  const clips = [];
+  for (const f of files) {
+    const [caseId, speaker] = f.replace(/\.wav$/i, '').split('--');
+    const base = byId[caseId];
+    if (!base || !speaker) {
+      console.log(`SKIP  ${f}: name it <case id>--<speaker>.wav with a case id from eval/cases.json or suite.json`);
+      continue;
+    }
+    try {
+      clips.push({ ...base, id: `${caseId}--${speaker}`, audio: toAppWav(readFileSync(`${DIR}/${f}`)) });
+    } catch (e) {
+      console.log(`SKIP  ${f}: ${e.message}`);
+    }
+  }
+  if (!clips.length) {
+    console.log(`No usable recordings in ${DIR}/ (WAV files named like scam-ta-digital-arrest--elder01.wav).`);
+    process.exit(1);
+  }
+  console.log(`Real voices: ${clips.length} clips\n`);
+  const rows = await run('real', clips, (c) => listen({ audio: c.audio, params: { mode: 'describe' } }));
+  const speakers = new Set(clips.map((c) => c.id.split('--')[1].replace(/-.*$/, ''))).size;
+  writeFileSync(
+    'eval/REAL-VOICES.md',
+    [
+      '# Second Voice: real older speakers',
+      '',
+      `Run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC with \`npm run eval -- --real\`.`,
+      '',
+      `${clips.length} recordings by ${speakers} real older ${speakers === 1 ? 'person' : 'people'}, who agreed to be recorded and were told`,
+      "the clips go to Google's free Gemini tier. They retold our test scenarios in their own words: no real names,",
+      'numbers or bank details. The recordings are not in this repository; only these results are.',
+      'Each clip is converted to the 16 kHz mono audio the app itself sends.',
+      '',
+      section('Real voices through /api/listen', summarise(rows), rows),
+    ].join('\n'),
+  );
+  const s = summarise(rows);
+  console.log(`\nReal voices: scams missed ${s.missed}/${s.scams} · false alarms ${s.falseAlarms}/${s.legit}\nWrote eval/REAL-VOICES.md`);
+  process.exit(0);
 }
 
 console.log(`Text eval: ${cases.length} cases\n`);

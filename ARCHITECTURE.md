@@ -87,8 +87,12 @@ the microphone in calls), it says so and suggests describing the call afterwards
 A family flags the number that called (`POST /api/family/numbers`); every family and partner who checks it sees
 "reported by N families" (`GET /api/family/numbers/check`, `/api/partner/numbers`). Stored as an HMAC keyed with a
 per-server secret plus a masked form; one report per household per number; forgotten 180 days after the last report.
+Under 3 families a number shows as "not yet confirmed" (one report is a warning, not proof). Official toll-free (1800)
+and shared-cost (1860) lines can't be flagged, so nobody can poison a real bank's helpline. On the partner's Scam Radar,
+a scam type counts only for calls judged a scam: "be careful" calls get their own row, since their type is a guess.
 Every new family makes the network more useful for every other one. Next step (roadmap): a native Android
-`CallScreeningService` that checks the network before the phone even rings, and blocks numbers reported by many families.
+`CallScreeningService` that checks the network before the phone even rings, and blocks confirmed numbers (3+ families).
+The server side is built: the paired phone can already ask `GET /api/device/numbers/check`.
 
 ### Who can see what
 
@@ -120,7 +124,7 @@ Enforced in code (`server/partners.js` selects only counts and status fields) an
 | Family voice | SQLite blob | Object storage with 30-day lifecycle rules |
 | AI | Gemini API key | Gemini on **Vertex AI, Mumbai region**: data stays in India (DPDP Act), paid tier (prompts not used for training), model fallback and response caching |
 | Partners | One token per admin | Company sign-in (SSO), roles, audit log, data processing agreement |
-| Phones | Installable web app | Play Store wrapper (TWA); a phone helpline for feature phones (Exotel, priced at ₹9,999 for 5 months) |
+| Phones | Installable web app | Play Store wrapper (TWA) with Android `CallScreeningService`, checking the Scam Number Network before the phone rings. Feature phones: an open-source telephony bridge (Asterisk or LiveKit SIP, no licence fees) on a number a partner already owns (a bank's or helpline's SIP trunk). The software is free; the phone line itself always comes from a licensed carrier |
 | Safety | Prompt + code floors | The same, plus a red-team set that runs on every prompt change |
 
 **Cost per check** is measured, not guessed: `npm run eval` reads Gemini's token counts for every call and prices them
@@ -147,7 +151,7 @@ at Google's published rates. See [eval/RESULTS.md](eval/RESULTS.md).
 | Caller | Routes |
 |---|---|
 | Anyone | `GET /api/health`, `POST /api/listen`, `/api/analyze`, `/api/tts`, `GET /api/impact`, `GET /api/stories/next`, `GET /api/partner/code/:code` |
-| Elder phone (device token) | `/api/device/pair`, `profile`, `check`, `checkin`, `voice`, `events` (live), `POST /api/alert` |
+| Elder phone (device token) | `/api/device/pair`, `profile`, `check`, `checkin`, `voice`, `events` (live), `numbers/check`, `POST /api/alert` |
 | Family (member token) | `/api/family/household`, `state`, `pair-code`, `invite`, `alerts/:id` (+ `seen`, `resolved`, `report`, `reply`), `push`, `voice`, `events` (live), `demo`, `numbers` (report), `numbers/check` |
 | Partner (partner token) | `/api/partner/org`, `demo`, `overview`, `radar`, `roster`, `report`, `enroll`, `events` (live), `numbers`, `numbers/check` |
 
