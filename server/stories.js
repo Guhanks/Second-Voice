@@ -60,6 +60,7 @@ export async function nextStory({ lang, after }) {
       validate: (v) => typeof v.title === 'string' && Array.isArray(v.paragraphs) && v.paragraphs.length >= 2,
       firstTimeoutMs: 20000,
       laterTimeoutMs: 15000,
+      hedgeMs: 0, // not urgent: never spend a second request on a story
     });
     if (out.status === 200) {
       const v = out.body;

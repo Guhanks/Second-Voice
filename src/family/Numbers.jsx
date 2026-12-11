@@ -14,8 +14,17 @@ const CHAKSHU = 'https://sancharsaathi.gov.in/';
 
 const families = (n) => `${n} ${n === 1 ? 'family has' : 'families have'}`;
 
-export function ReportNumber({ scamType, elderName }) {
-  const [number, setNumber] = useState('');
+/**
+ * The first phone number in shared text ("+91 98123 45678", "098123-45678"),
+ * or ''. Used when a number is shared into the app from SMS or WhatsApp.
+ */
+export function findNumber(text) {
+  const m = String(text || '').match(/(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\d)/);
+  return m ? m[0].replace(/[\s-]/g, '') : '';
+}
+
+export function ReportNumber({ scamType, elderName, initial = '' }) {
+  const [number, setNumber] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [error, setError] = useState('');

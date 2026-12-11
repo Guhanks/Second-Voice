@@ -116,6 +116,15 @@ The browser tests need Chrome and the app running (`npm run build && node --env-
 | Call Guard hears unclear audio | Never tells the caller off; keeps listening, then "I could not hear the call clearly" |
 | The phone blocks the microphone during calls | Call Guard notices the pure digital silence within 5 s and says so: "after the call, press the big button and tell me" |
 
+## Speed on a busy free tier
+
+`server/gemini.js` asks one model at a time, with a chain of fallbacks. If the first model hasn't answered after a few
+seconds (4 s for Call Guard, 3.5 s for a yes/no, 5 s otherwise), the next model is asked **in parallel** and the first
+good answer wins ("hedged requests"). A model that was overloaded, timed out or was overtaken sits out for 90 s, so
+the next request goes straight to the model that is answering today. On a congested day (10 Dec) this took Call Guard
+checks from 8–12 s to 2–3.5 s. It can't help once **every** model's free quota is used up: for the stage, a paid key
+removes that limit (₹0.10–0.14 per check, see `eval/RESULTS.md`).
+
 ## Known limits
 
 - **Call Guard on the same phone as the call** depends on the phone: many Android phones give apps silence from the

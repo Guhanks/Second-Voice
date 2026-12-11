@@ -107,6 +107,7 @@ export async function listen({ audio, params } = {}) {
       validate: (v) => ['yes', 'no', 'unclear'].includes(v.answer),
       firstTimeoutMs: 9000,
       laterTimeoutMs: 6000,
+      hedgeMs: 3500, // a yes/no answer should feel instant
     });
     if (out.status !== 200) return out;
     const v = out.body;
@@ -175,6 +176,7 @@ async function callGuard(inline, hint, notes) {
     // The call is live: a slow answer is worth less than the next window. Total under the client's 25 s.
     firstTimeoutMs: 12000,
     laterTimeoutMs: 9000,
+    hedgeMs: 4000, // a live call: every second counts
   });
   if (out.status !== 200) return out;
   const v = out.body;

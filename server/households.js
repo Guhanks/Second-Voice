@@ -7,6 +7,7 @@ import { dropHouseholds, getDb, hashToken, newCode, newId, newToken, now } from 
 import { checkedInToday, recentCheckins, setCheckinTime } from './checkin.js';
 import { publish } from './live.js';
 import { SCAM_TYPES } from './prompt.js';
+import { latestWarning } from './partners.js';
 
 const PAIR_TTL_MS = 15 * 60 * 1000; // a QR code is valid for 15 minutes
 const INVITE_TTL_MS = 2 * 86400000; // an invite link works once, for 2 days
@@ -208,6 +209,7 @@ export function deviceProfile(device) {
     textScale: h.text_scale || 1,
     guardSpeaks: h.guard_speaks !== 0, // Call Guard tells a scam caller off (family's choice)
     partner: partnerBadge(device.household_id),
+    warning: latestWarning(h.org_id), // a partner's spoken warning the phone may not have heard yet
   };
 }
 

@@ -9,6 +9,8 @@
 import { LANGS } from '../src/lib/languages.js';
 import { getDb, hashToken, newCode, newId, newToken, now } from './db.js';
 import { HttpError } from './households.js';
+import { publish } from './live.js';
+import { SCAM_TYPES } from './prompt.js';
 import { istClock, istDayStart } from './checkin.js';
 
 export const ORG_KINDS = ['bank', 'insurer', 'care', 'ngo', 'rwa'];
@@ -160,6 +162,8 @@ export function overview(admin, t = now()) {
     medianReplyMinutes: replyMinutes.length ? round1(median(replyMinutes)) : null,
     // Call Guard: scams caught while the call was still going on.
     liveCatches: checks.filter((c) => c.source === 'guard' && c.risk === 'scam').length,
+    // Spoken warnings this partner sent to its elders' phones.
+    warningsSent: db.prepare('SELECT COUNT(*) AS n FROM org_warnings WHERE org_id = ? AND created_at >= ?').get(org.id, start).n,
     // Scam Number Network: numbers this partner's families flagged for everyone.
     numbersReported: db
       .prepare(
@@ -300,7 +304,55 @@ export function report(admin, t = now()) {
     checkinRate: phoneDays ? Math.min(1, checkinDays / phoneDays) : null,
     liveCatches: o.liveCatches,
     numbersReported: o.numbersReported,
+    warningsSent: o.warningsSent,
     topTypes: r.types.slice(0, 6).map((x) => ({ type: x.type, total: x.total, rising: x.rising })),
     languages: r.languages,
   };
+}
+
+// ---------- Warn every enrolled elder ------------------------------------------
+
+const WARN_GAP_MS = 6 * 3600000; // one warning per scam type every 6 hours (demo partners: 1 minute)
+
+/**
+ * A scam is rising: speak a warning on every enrolled elder's phone, in their own
+ * language. The partner picks only the scam type; the words are fixed, reviewed
+ * text on the phone (src/lib/i18n.js, warn_*), so nobody can make an elder's phone
+ * say anything else. Phones that are offline hear it when next opened (48 hours).
+ */
+export function sendWarning(admin, body) {
+  const type = SCAM_TYPES.includes(body?.scamType) && !['none', 'other'].includes(body.scamType) ? body.scamType : null;
+  if (!type) throw new HttpError(400, 'bad_scam_type');
+  const db = getDb();
+  const org = db.prepare('SELECT id, name, demo FROM orgs WHERE id = ?').get(admin.org_id);
+  const t = now();
+  const gap = org.demo ? 60000 : WARN_GAP_MS;
+  if (db.prepare('SELECT 1 FROM org_warnings WHERE org_id = ? AND scam_type = ? AND created_at > ?').get(org.id, type, t - gap))
+    throw new HttpError(429, 'warned_recently');
+  const id = newId('warn');
+  db.prepare('INSERT INTO org_warnings (id, org_id, scam_type, created_at) VALUES (?, ?, ?, ?)').run(id, org.id, type, t);
+  const households = db.prepare('SELECT id FROM households WHERE org_id = ?').all(org.id);
+  const phones = db
+    .prepare('SELECT COUNT(*) AS n FROM devices d JOIN households h ON h.id = d.household_id WHERE h.org_id = ?')
+    .get(org.id).n;
+  const warning = { id, from: org.name, scamType: type, at: t };
+  let live = 0;
+  for (const h of households) {
+    live += publish('device', h.id, 'warning', warning); // spoken now on open phones
+    publish('household', h.id, 'warning', warning); // the family sees it was sent
+  }
+  publish('org', org.id, 'warning', { at: t, scamType: type, elders: households.length });
+  return { ok: true, id, scamType: type, elders: households.length, phones, live };
+}
+
+/** The newest warning (last 48 hours) for a household's phone, or null. */
+export function latestWarning(orgId, t = now()) {
+  if (!orgId) return null;
+  const w = getDb()
+    .prepare(
+      `SELECT w.id, w.scam_type, w.created_at, o.name FROM org_warnings w JOIN orgs o ON o.id = w.org_id
+        WHERE w.org_id = ? AND w.created_at > ? ORDER BY w.created_at DESC LIMIT 1`,
+    )
+    .get(orgId, t - 48 * 3600000);
+  return w ? { id: w.id, from: w.name, scamType: w.scam_type, at: w.created_at } : null;
 }

@@ -57,6 +57,7 @@ export default function PartnerApp() {
       checkin: bump('checkin'),
       missed: bump('missed'),
       number: bump('number'),
+      warning: bump('warning'),
     });
     const poll = setInterval(reload, 60000); // safety net; also moves the "x min ago" labels
     return () => {
@@ -152,6 +153,8 @@ function LiveToast({ flash }) {
         : flash.live && flash.risk === 'scam'
           ? `Call Guard stopped a scam during the call: ${SCAM_TYPE_LABEL[flash.scamType] || 'other'}.`
           : `An elder checked a call: ${flash.risk === 'scam' ? 'scam' : 'be careful'}, ${SCAM_TYPE_LABEL[flash.scamType] || 'other'}.`
+      : flash.kind === 'warning'
+        ? `Warning sent: ${flash.elders} ${flash.elders === 1 ? 'elder' : 'elders'} will hear about ${SCAM_TYPE_LABEL[flash.scamType] || 'this scam'} calls in their own language.`
       : flash.kind === 'number'
         ? `A family flagged a scam number (${flash.masked}): reported by ${flash.families} ${flash.families === 1 ? 'family' : 'families'} now.`
         : flash.kind === 'alert'

@@ -65,15 +65,17 @@ are free (no SMS, no WhatsApp API). Live updates are plain HTTP (Server-Sent Eve
  elder taps "Listen to my call" (call on speaker)
    │  recorder.startStream(): mic open, last 30 s kept in memory, visible timer + Stop
    ▼
- every ~8 s, if someone spoke:  last 20 s WAV + notes so far ──► POST /api/listen?mode=callguard
+ first at 5 s, then 6 s after each answer, if someone spoke:  last 20 s WAV + notes ──► POST /api/listen?mode=callguard
    │     Gemini hears both voices (caller through the loudspeaker, elder close by) and returns
    │     risk, scam type, caller language, who the caller claims to be, what they want, new notes
    │     server: unclear audio is never "scam"; "bank/police/government" caller never "safe"
    ▼
- scam ─► phone buzzes, screen turns red: END THE CALL
+ scam ─► mic switched off first (the warning below is never heard back as call audio)
+        ─► phone buzzes, screen turns red: END THE CALL
         ─► fixed sentence TO THE CALLER in the caller's language (i18n, never AI text; family can turn off)
         ─► the verdict TO THE ELDER in theirs + "end the call now"
-        ─► same consent → family alert (summary only, marked "heard live") → family voice
+        ─► same consent, but only a TAP answers it (the caller may still be on speaker)
+        ─► family alert (summary only, marked "heard live") → family voice
  safe / be careful after 3 min or Stop ─► spoken advice; nothing is kept
 ```
 
@@ -149,7 +151,7 @@ at Google's published rates. See [eval/RESULTS.md](eval/RESULTS.md).
 | Anyone | `GET /api/health`, `POST /api/listen`, `/api/analyze`, `/api/tts`, `GET /api/impact`, `GET /api/stories/next`, `GET /api/partner/code/:code` |
 | Elder phone (device token) | `/api/device/pair`, `profile`, `check`, `checkin`, `voice`, `events` (live), `POST /api/alert` |
 | Family (member token) | `/api/family/household`, `state`, `pair-code`, `invite`, `alerts/:id` (+ `seen`, `resolved`, `report`, `reply`), `push`, `voice`, `events` (live), `demo`, `numbers` (report), `numbers/check` |
-| Partner (partner token) | `/api/partner/org`, `demo`, `overview`, `radar`, `roster`, `report`, `enroll`, `events` (live), `numbers`, `numbers/check` |
+| Partner (partner token) | `/api/partner/org`, `demo`, `overview`, `radar`, `roster`, `report`, `enroll`, `events` (live), `numbers`, `numbers/check`, `warn` (spoken warning to every enrolled elder) |
 
 Plus `DELETE /api/family/household` (family: delete everything). Tokens are accepted only in the `Authorization`
 header, never in a URL.

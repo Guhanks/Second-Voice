@@ -25,7 +25,7 @@ import { t } from './lib/i18n.js';
 import { loadDemoCase } from './lib/demo.js';
 import { releaseMic } from './lib/recorder.js';
 import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode, unpair } from './lib/deviceApi.js';
-import { telHref } from './lib/http.js';
+import { store, telHref } from './lib/http.js';
 import { registerSW, setManifest } from './lib/pwa.js';
 
 const setLevel = (v) => document.documentElement.style.setProperty('--level', v.toFixed(3));
@@ -209,6 +209,21 @@ export default function App() {
     },
     [settings.lang, settings.voiceMode],
   );
+  // A partner's spoken warning ("many fake police calls this week"): fixed text in the
+  // elder's language, delivered like a family message, once per warning.
+  const deliverWarning = useCallback(
+    (w) => {
+      if (!w?.id || store.get('sv.warning.heard') === w.id || Date.now() - (w.at || 0) > 48 * 3600000) return;
+      store.set('sv.warning.heard', w.id);
+      const L = settings.lang;
+      const key = `warn_${w.scamType}`;
+      const line = t(L, key) === key ? t(L, 'warn_other') : t(L, key);
+      const m = { by: w.from, text: `${line} ${t(L, 'warnRule')}` };
+      if (sessionRef.current || screenRef.current === 'story') pendingMessages.current.push(m);
+      else deliverMessage(m);
+    },
+    [settings.lang, deliverMessage],
+  );
   useEffect(() => {
     if (!profile || !deviceToken()) return undefined;
     return deviceApi.live({
@@ -217,6 +232,7 @@ export default function App() {
         if (sessionRef.current || screenRef.current === 'story') pendingMessages.current.push(m);
         else deliverMessage(m);
       },
+      warning: (w) => deliverWarning(w),
       // The family deleted their household on Second Voice: this phone is no longer paired.
       deleted: () => {
         unpair();
@@ -224,7 +240,41 @@ export default function App() {
         goHomeRef.current?.();
       },
     });
-  }, [Boolean(profile), deliverMessage]);
+  }, [Boolean(profile), deliverMessage, deliverWarning]);
+  // Sent while this phone was off: heard when the app is next opened.
+  useEffect(() => {
+    if (profile?.warning && screen === 'home') deliverWarning(profile.warning);
+  }, [profile?.warning?.id, screen === 'home', deliverWarning]);
+
+  // A gentle reminder from 30 minutes before the check-in time, so the family
+  // isn't told "missed" just because the elder forgot. Once a day, on the home screen.
+  const [nudge, setNudge] = useState(false);
+  useEffect(() => {
+    if (!profile?.checkinBy || profile.checkedInToday) {
+      setNudge(false);
+      return undefined;
+    }
+    const check = () => {
+      const ist = new Date(Date.now() + 19800000).toISOString(); // India time
+      const [h, m] = profile.checkinBy.split(':').map(Number);
+      const due = h * 60 + m;
+      const nowMin = Number(ist.slice(11, 13)) * 60 + Number(ist.slice(14, 16));
+      if (nowMin < due - 30 || nowMin > due + 180) return;
+      setNudge(true);
+      const day = ist.slice(0, 10);
+      if (store.get('sv.checkin.nudged') === day || sessionRef.current || screenRef.current !== 'home') return;
+      store.set('sv.checkin.nudged', day);
+      const L = settings.lang;
+      speak(t(L, 'checkinNudge', { tile: t(L, 'checkinTile') }), L, { mode: settings.voiceMode });
+    };
+    const first = setTimeout(check, 8000); // after the greeting, never over it
+    const id = setInterval(check, 60000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [profile?.checkinBy, profile?.checkedInToday, settings.lang, settings.voiceMode]);
+
   const flushMessages = () => {
     const m = pendingMessages.current.pop();
     pendingMessages.current = [];
@@ -477,6 +527,7 @@ export default function App() {
           lang={L}
           profile={profile}
           checkedIn={profile?.checkedInToday}
+          nudge={nudge}
           callHref={callHref}
           onTap={() => startCheck(false)}
           onLongPress={() => startCheck(true)}
@@ -558,7 +609,7 @@ export default function App() {
       {message && (screen === 'home' || screen === 'result') && (
         <button type="button" className="family-message" onClick={() => setMessage(null)}>
           <span className="fm-from">{t(L, 'replyFrom', { name: message.by })}</span>
-          <span className="fm-text">{message.text}</span>
+          <span className={`fm-text ${message.text.length > 120 ? 'long' : ''}`}>{message.text}</span>
           <span className="fm-ok">{t(L, 'home')}</span>
         </button>
       )}

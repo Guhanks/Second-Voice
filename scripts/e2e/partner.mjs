@@ -101,6 +101,21 @@ try {
   const all = await P.js(`document.body.innerText`);
   check('partner console never shows the call words or family details', !/போலீஸ்|Priya|98765/.test(all));
 
+  // ---- 6. A scam is rising: the partner warns every enrolled elder, out loud, in their language
+  await E.click('.family-message'); // clear any message still on the elder's screen
+  await P.clickText('.p-side nav button', 'Scam Radar');
+  await P.until(`[...document.querySelectorAll('.p-rising button')].some(b=>b.textContent.includes('Warn my elders'))`);
+  await P.clickText('.p-rising button', 'Warn my elders');
+  check('partner: warning sent to its elders', await P.until(`!!document.querySelector('.p-sent')`, 10000), await P.js(`document.querySelector('.p-sent')?.textContent`));
+  await P.shot('partner-warned');
+  check(
+    "elder's phone shows the bank's warning, in Tamil",
+    await E.until(`(document.querySelector('.family-message')||{}).textContent?.includes('Demo Co-operative Bank') && /[\u0B80-\u0BFF]/.test(document.querySelector('.fm-text').textContent)`, 15000),
+    await E.js(`document.querySelector('.fm-text')?.textContent?.slice(0, 80)`),
+  );
+  await E.shot('elder-warning');
+  check('family is told the warning was sent', await F.until(`document.body.textContent.includes('sent a spoken warning')`, 10000));
+
   const errs = [...(await P.errors()), ...(await F.errors()), ...(await E.errors())];
   check('no JavaScript errors', errs.length === 0, errs.join(' | '));
   console.log(`\nScreenshots in ${OUT}`);

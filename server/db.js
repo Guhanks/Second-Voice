@@ -140,6 +140,14 @@ CREATE TABLE IF NOT EXISTS scam_numbers (
   first_at INTEGER NOT NULL,
   last_at INTEGER NOT NULL
 );
+-- A partner's spoken warning to its enrolled elders ("many digital arrest calls
+-- this week"). Only the scam type is stored; the words are fixed text on the phone.
+CREATE TABLE IF NOT EXISTS org_warnings (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  scam_type TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS scam_number_reports (
   hash TEXT NOT NULL REFERENCES scam_numbers(hash) ON DELETE CASCADE,
   household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
@@ -251,6 +259,7 @@ export function purgeOld() {
   d.prepare('DELETE FROM replies WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM checkins WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM events WHERE created_at < ?').run(cutoff);
+  d.prepare('DELETE FROM org_warnings WHERE created_at < ?').run(cutoff);
   d.prepare('DELETE FROM codes WHERE expires_at < ?').run(now());
   d.prepare('DELETE FROM org_codes WHERE expires_at < ?').run(now());
   // Scam numbers are recycled and re-bought: forget one nobody has reported for 180 days.

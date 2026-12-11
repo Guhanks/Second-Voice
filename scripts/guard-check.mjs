@@ -9,6 +9,7 @@ import { listen } from '../server/listen.js';
 import { recentUsage } from '../server/gemini.js';
 import { encodeWav, TARGET_RATE } from '../src/lib/audio.js';
 import { parseWav } from './wav.mjs';
+import { GUARD } from '../src/lib/callGuard.js';
 
 if (existsSync('.env')) {
   for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
@@ -16,10 +17,10 @@ if (existsSync('.env')) {
     if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
   }
 }
-// Same timing as src/lib/callGuard.js (GUARD).
-const FIRST_S = 7;
-const EVERY_S = 8;
-const WINDOW_S = 20;
+// The phone's own timing (src/lib/callGuard.js).
+const FIRST_S = GUARD.FIRST_MS / 1000;
+const EVERY_S = GUARD.EVERY_MS / 1000;
+const WINDOW_S = GUARD.WINDOW_MS / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const meta = Object.fromEntries(JSON.parse(readFileSync('eval/calls.json', 'utf8')).map((c) => [c.id, c]));
@@ -66,7 +67,7 @@ for (const f of files) {
       if (v.clarity === 'clear') final = v;
       if (v.risk === 'scam') break;
     }
-    at += ms / 1000 + EVERY_S; // the phone waits for the answer, then 8 s more
+    at += ms / 1000 + EVERY_S; // the phone waits for the answer, then EVERY_S more
     await sleep(1500);
   }
   const caughtAt = final?.risk === 'scam' ? checks.at(-1).at + checks.at(-1).ms / 1000 : null;
@@ -83,8 +84,8 @@ const md = [
   `Run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC with \`npm run guard-check\`.`,
   '',
   'Each call is two Gemini voices: the caller through a telephone filter (as if from a phone loudspeaker) and a worried',
-  'elder close to the microphone. They are played through Call Guard with the phone\'s own timing: first check 7 s in,',
-  'then 8 s after each answer, each check sending the last 20 s of audio and the notes from the previous answer.',
+  `elder close to the microphone. They are played through Call Guard with the phone's own timing: first check ${FIRST_S} s in,`,
+  `then ${EVERY_S} s after each answer, each check sending the last ${WINDOW_S} s of audio and the notes from the previous answer.`,
   '**Synthetic calls, not real scammers or real elders.**',
   '',
   `| | |`,

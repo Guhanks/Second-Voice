@@ -39,7 +39,8 @@ export const fail = (status, error) => ({ status, body: { error } });
  * @param {object} o.schema         Gemini responseSchema
  * @param {(v:object)=>boolean} o.validate  extra check on the parsed object
  * @param {number} o.firstTimeoutMs time for the first model
- * @param {number} o.laterTimeoutMs time for each fallback model
+ * @param {number} o.laterTimeoutMs time for each fallback model (the whole call ends after first + later)
+ * @param {number} [o.hedgeMs]      ask the next model too if no answer by then (0 = never)
  * @param {string} o.tag            label for logs
  * @returns {Promise<{status:number, body:object}>} body includes `model` on success
  */
@@ -58,28 +59,100 @@ function logUsage(model, meta) {
   if (usageLog.length > 200) usageLog.shift();
 }
 
-export async function generateJson({ system, parts, schema, validate, firstTimeoutMs, laterTimeoutMs, tag = 'gemini' }) {
+export async function generateJson({
+  system,
+  parts,
+  schema,
+  validate,
+  firstTimeoutMs,
+  laterTimeoutMs,
+  hedgeMs = 5000,
+  tag = 'gemini',
+}) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return fail(503, 'not_configured');
 
-  let last = fail(502, 'upstream_error');
   // Models that just said "quota used up" are skipped for a while, so a live call
   // isn't spent waiting on them; if every model is resting, try them all anyway.
   const all = models();
   const ready = all.filter((m) => !(coolUntil.get(m) > Date.now()));
-  for (const [i, model] of (ready.length ? ready : all).entries()) {
-    const out = await callModel({ model, key, system, parts, schema, validate, timeoutMs: i ? laterTimeoutMs : firstTimeoutMs });
-    if (out.status === 200) return { status: 200, body: { ...out.body, model } };
-    last = out;
-    if (out.body.error === 'rate_limited') coolUntil.set(model, Date.now() + (out.retryMs || 60000));
-    if (!RETRYABLE.has(out.body.error)) break; // bad key, blocked content: another model won't help
-    console.warn(`${tag}: ${model} -> ${out.body.error}, trying next model`);
-  }
-  return last;
+  // A model that was just overloaded or too slow goes to the back of the line for a
+  // while: the next request goes straight to the model that is answering today.
+  const benched = (m) => benchUntil.get(m) > Date.now();
+  const pool = ready.length ? ready : all;
+  const queue = [...pool.filter((m) => !benched(m)), ...pool.filter(benched)];
+  const deadline = Date.now() + firstTimeoutMs + laterTimeoutMs;
+
+  // Hedged requests: if a model hasn't answered after `hedgeMs` (a slow or
+  // overloaded free-tier model), the next model is asked in parallel and the first
+  // good answer wins. A model that fails starts the next one at once. So the slow
+  // tail is ~hedgeMs + one answer, not one full timeout after another.
+  // At most two requests are in flight; hedgeMs = 0 turns hedging off.
+  return new Promise((resolve) => {
+    let last = fail(502, 'upstream_error');
+    let inflight = 0;
+    let started = 0;
+    let done = false;
+    let hedge = null;
+    const running = new Map(); // AbortController -> model
+    const finish = (out) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hedge);
+      for (const [ctl, m] of running) {
+        if (out.status === 200 && m !== out.body.model) bench(m); // overtaken: too slow right now
+        ctl.abort(); // the slower request is no longer needed
+      }
+      resolve(out);
+    };
+    const launch = () => {
+      if (done) return;
+      const left = deadline - Date.now();
+      if (!queue.length || left < 1000) {
+        if (!inflight) finish(last);
+        return;
+      }
+      const model = queue.shift();
+      const ctl = new AbortController();
+      running.set(ctl, model);
+      inflight += 1;
+      const timeoutMs = Math.min(started++ ? laterTimeoutMs : firstTimeoutMs, left);
+      callModel({ model, key, system, parts, schema, validate, timeoutMs, signal: ctl.signal }).then((out) => {
+        inflight -= 1;
+        running.delete(ctl);
+        if (done) return;
+        if (out.status === 200) return finish({ status: 200, body: { ...out.body, model } });
+        last = out;
+        if (out.body.error === 'rate_limited') coolUntil.set(model, Date.now() + (out.retryMs || 60000));
+        if (out.body.error === 'overloaded' || out.body.error === 'upstream_unreachable') bench(model);
+        if (!RETRYABLE.has(out.body.error)) return finish(out); // bad key, blocked content: another model won't help
+        console.warn(`${tag}: ${model} -> ${out.body.error}, trying next model`);
+        launch();
+      });
+      clearTimeout(hedge);
+      if (hedgeMs > 0 && queue.length)
+        hedge = setTimeout(() => {
+          if (!done && inflight < 2) {
+            console.warn(`${tag}: ${model} slow after ${hedgeMs} ms, asking ${queue[0]} too`);
+            launch();
+          }
+        }, hedgeMs);
+    };
+    launch();
+  });
 }
 
 // model -> time until which it is skipped after a 429 (in memory only)
 const coolUntil = new Map();
+// model -> time until which it is tried last (overloaded, timed out or overtaken)
+const benchUntil = new Map();
+const BENCH_MS = 90000;
+const bench = (model) => benchUntil.set(model, Date.now() + BENCH_MS);
+/** Tests only. */
+export const resetModelHealth = () => {
+  coolUntil.clear();
+  benchUntil.clear();
+};
 /** How long Google asks us to wait: its RetryInfo, or longer for a daily quota. */
 export function retryDelayMs(detail) {
   if (/PerDay/i.test(detail)) return 30 * 60000;
@@ -87,7 +160,7 @@ export function retryDelayMs(detail) {
   return m ? Math.min(10 * 60000, Math.max(5000, Number(m[1]) * 1000)) : 60000;
 }
 
-async function callModel({ model, key, system, parts, schema, validate, timeoutMs }) {
+async function callModel({ model, key, system, parts, schema, validate, timeoutMs, signal }) {
   // Gemini 3 models take a thinking level; "low" keeps the spoken answer quick.
   // ("minimal" is rejected by 3.8 Flash.) Older models don't get this field.
   const thinking = /^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
@@ -109,10 +182,10 @@ async function callModel({ model, key, system, parts, schema, validate, timeoutM
           ...thinking,
         },
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    return fail(504, 'upstream_unreachable'); // network error or timeout
+    return fail(504, 'upstream_unreachable'); // network error, timeout, or no longer needed
   }
 
   if (!res.ok) {

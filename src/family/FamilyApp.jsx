@@ -6,6 +6,7 @@ import './family.css';
 import { familyApi, familyToken, setFamilyToken, signOut, signOutFully } from '../lib/familyApi.js';
 import { registerSW, setManifest } from '../lib/pwa.js';
 import { Icon, RISK } from './ui.jsx';
+import { SCAM_TYPE_LABEL } from '../lib/history.js';
 import Onboarding from './Onboarding.jsx';
 import Join from './Join.jsx';
 import Home from './Home.jsx';
@@ -13,6 +14,7 @@ import { AlertDetail, AlertsList } from './Alerts.jsx';
 import Settings from './Settings.jsx';
 import Library from './Library.jsx';
 import Connect from './Connect.jsx';
+import { ReportNumber, findNumber } from './Numbers.jsx';
 
 const TABS = [
   ['/family', 'home', 'Home'],
@@ -85,6 +87,13 @@ export default function FamilyApp() {
       missed: refresh,
       reply: refresh,
       deleted: refresh, // another member deleted the household: the next refresh signs out
+      // The partner (bank, care home) warned every enrolled elder about a rising scam.
+      warning: (w) =>
+        setToast({
+          kind: 'suspicious',
+          text: `${w.from} sent a spoken warning about “${SCAM_TYPE_LABEL[w.scamType] || 'scam'}” calls to your parent’s phone.`,
+          to: '/family',
+        }),
     });
     const poll = setInterval(refresh, 30000);
     return () => {
@@ -156,6 +165,28 @@ export default function FamilyApp() {
   if (alertMatch) screen = <AlertDetail key={alertMatch[1]} id={alertMatch[1]} state={state} nav={nav} refresh={refresh} health={health} />;
   else if (path.startsWith('/family/alerts')) screen = <AlertsList state={state} nav={nav} />;
   else if (path.startsWith('/family/library')) screen = <Library />;
+  else if (path.startsWith('/family/flag')) {
+    // Shared into the app (Android share sheet) from an SMS, WhatsApp or the call log.
+    const q = new URLSearchParams(window.location.search);
+    const shared = findNumber([q.get('text'), q.get('title'), q.get('url')].join(' '));
+    screen = (
+      <div className="f-page narrow-bottom">
+        <div className="f-top">
+          <button type="button" className="icon-btn" onClick={() => nav('/family')} aria-label="Back">
+            <Icon name="back" />
+          </button>
+          <h1>Flag a scam number</h1>
+        </div>
+        <div className="card-f">
+          <p className="muted small" style={{ marginTop: 0 }}>
+            {shared ? 'We found this number in what you shared. ' : ''}Flag it once and every family and partner who checks it
+            is warned. Only a masked form is ever shown.
+          </p>
+          <ReportNumber elderName={state.household.elderName} initial={shared} />
+        </div>
+      </div>
+    );
+  }
   else if (path.startsWith('/family/settings'))
     screen = (
       <Settings

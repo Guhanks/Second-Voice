@@ -212,7 +212,14 @@ export default function Landing() {
           <div className="lp-features">
             <div className="lp-feature">
               <b>Scam Radar</b>
-              <p>Live counts of scam calls by type and language, with “rising this week” alerts and a ready warning to send customers.</p>
+              <p>Live counts of scam calls by type and language, with “rising this week” alerts.</p>
+            </div>
+            <div className="lp-feature">
+              <b>Warn every elder, out loud</b>
+              <p>
+                One tap and every enrolled elder’s phone speaks a warning about the rising scam, in their own language. Fixed,
+                reviewed words: nobody can make an elder’s phone say anything else.
+              </p>
             </div>
             <div className="lp-feature">
               <b>Safety status</b>

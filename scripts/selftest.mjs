@@ -478,6 +478,88 @@ check('replies is GET only', (await routeApi('POST', '/api/replies', {})).status
 check('unknown api route', (await routeApi('GET', '/api/nope')).status, 404);
 Object.assign(process.env, saved);
 
+// ---- A partner warns every enrolled elder about a rising scam ----
+{
+  const { resetLimitsForTests } = await import('../server/limits.js');
+  resetLimitsForTests();
+  const ip = '198.51.100.60';
+  const coop = (await api('POST', '/api/partner/org', { ip, body: { name: 'Lakeside Co-op', adminName: 'Vani', kind: 'bank' } })).body.token;
+  const code = (await api('GET', '/api/partner/enroll', { token: coop })).body.code;
+  const fam = (await api('POST', '/api/family/household', { ip, body: { elderName: 'Paati', memberName: 'Kavya', elderLang: 'ta', orgCode: code } })).body.token;
+  const pc = (await api('POST', '/api/family/pair-code', { token: fam })).body.code;
+  const phone = (await api('POST', '/api/device/pair', { ip, body: { code: pc } })).body.token;
+  const outsider = (await api('POST', '/api/family/household', { ip, body: { elderName: 'Other', memberName: 'X' } })).body.token;
+  const opc = (await api('POST', '/api/family/pair-code', { token: outsider })).body.code;
+  const otherPhone = (await api('POST', '/api/device/pair', { ip, body: { code: opc } })).body.token;
+
+  check('a warning needs a real scam type', (await api('POST', '/api/partner/warn', { token: coop, ip, body: { scamType: 'anything' } })).status, 400);
+  check('only partners can send one', (await api('POST', '/api/partner/warn', { token: fam, ip, body: { scamType: 'digital_arrest' } })).status, 401);
+  const sent = await api('POST', '/api/partner/warn', { token: coop, ip, body: { scamType: 'digital_arrest' } });
+  check('partner warns its elders', `${sent.status} ${sent.body.elders} ${sent.body.phones}`, '200 1 1');
+  const prof = (await api('GET', '/api/device/profile', { token: phone })).body;
+  check("an enrolled elder's phone gets it (even if it was off)", `${prof.warning?.scamType} ${prof.warning?.from}`, 'digital_arrest Lakeside Co-op');
+  check('a phone outside that partner does not', (await api('GET', '/api/device/profile', { token: otherPhone })).body.warning, null);
+  check('the same warning is not repeated within 6 hours', (await api('POST', '/api/partner/warn', { token: coop, ip, body: { scamType: 'digital_arrest' } })).body.error, 'warned_recently');
+  check('...another scam type can be sent', (await api('POST', '/api/partner/warn', { token: coop, ip, body: { scamType: 'fake_kyc' } })).status, 200);
+  check('the overview counts warnings sent', (await api('GET', '/api/partner/overview', { token: coop })).body.warningsSent, 2);
+  check('every warning has words in all 13 languages', LANG_CODES.every((l) => ['warn_digital_arrest', 'warn_fake_kyc', 'warn_parcel_drugs', 'warn_electricity_disconnection', 'warn_otp_upi_pin', 'warn_remote_access_app', 'warn_relative_in_trouble', 'warn_lottery_prize', 'warn_other', 'warnRule', 'tapHint', 'guardHint', 'checkinNudge'].every((k) => t(l, k) !== k && (l === 'en' || t(l, k) !== t('en', k)))), true);
+  resetLimitsForTests();
+}
+
+// ---- Hedged Gemini requests: a slow free-tier model doesn't hold up the answer ----
+{
+  const { generateJson, resetModelHealth } = await import('../server/gemini.js');
+  const keep = { fetch: globalThis.fetch, key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL };
+  resetModelHealth();
+  process.env.GEMINI_API_KEY = 'test';
+  delete process.env.GEMINI_MODEL;
+  const answer = { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":true}' }] } }] }) };
+  // behaviour per model: [ms, response]
+  const fake = (plan) => (url, opts) =>
+    new Promise((resolve, reject) => {
+      const model = decodeURIComponent(url.split('/models/')[1].split(':')[0]);
+      const [ms, res] = plan[model] || [50, answer];
+      const id = setTimeout(() => resolve(res), ms);
+      opts.signal?.addEventListener('abort', () => (clearTimeout(id), reject(new Error('aborted'))));
+    });
+  const ask = (hedgeMs) =>
+    generateJson({ system: 's', parts: [{ text: 'x' }], schema: {}, firstTimeoutMs: 6000, laterTimeoutMs: 4000, hedgeMs, tag: 'selftest' });
+  const busy = { ok: false, status: 503, text: async () => 'high demand' };
+
+  globalThis.fetch = fake({ 'gemini-3.6-flash': [5000, answer], 'gemini-3.8-flash': [100, answer] });
+  let t0 = Date.now();
+  let out = await ask(300);
+  check('hedged: a slow model is overtaken by the next one', `${out.status} ${out.body.model}`, '200 gemini-3.8-flash');
+  check('...in about the hedge time plus one answer, not a full timeout', Date.now() - t0 < 1500, true);
+  const calls = [];
+  const slowFirst = fake({ 'gemini-3.6-flash': [5000, answer], 'gemini-3.8-flash': [100, answer] });
+  globalThis.fetch = (url, opts) => (calls.push(url.split('/models/')[1].split(':')[0]), slowFirst(url, opts));
+  out = await ask(300);
+  check('...and the next request goes straight to the model that answered', `${out.body.model} ${calls[0]}`, 'gemini-3.8-flash gemini-3.8-flash');
+  resetModelHealth();
+
+  globalThis.fetch = fake({ 'gemini-3.6-flash': [50, busy], 'gemini-3.8-flash': [50, busy], 'gemini-3.5-flash-lite': [50, answer] });
+  t0 = Date.now();
+  out = await ask(3000);
+  check('a busy model hands over at once, without waiting for the hedge', `${out.status} ${out.body.model} ${Date.now() - t0 < 1000}`, '200 gemini-3.5-flash-lite true');
+  resetModelHealth();
+
+  globalThis.fetch = fake({ 'gemini-3.6-flash': [700, answer], 'gemini-3.8-flash': [50, answer] });
+  out = await ask(0);
+  check('hedging off: waits for the first model', out.body.model, 'gemini-3.6-flash');
+
+  globalThis.fetch = fake({ 'gemini-3.6-flash': [9000, answer], 'gemini-3.8-flash': [9000, answer], 'gemini-3.5-flash-lite': [9000, answer] });
+  t0 = Date.now();
+  out = await generateJson({ system: 's', parts: [{ text: 'x' }], schema: {}, firstTimeoutMs: 800, laterTimeoutMs: 600, hedgeMs: 300, tag: 'selftest' });
+  check('every model slow: gives up by the deadline (first + later timeout)', `${out.status} ${Date.now() - t0 < 2000}`, '504 true');
+  resetModelHealth();
+
+  globalThis.fetch = keep.fetch;
+  if (keep.key) process.env.GEMINI_API_KEY = keep.key;
+  else delete process.env.GEMINI_API_KEY;
+  if (keep.model) process.env.GEMINI_MODEL = keep.model;
+}
+
 // ---- Security: limits, tokens, Telegram chats, deleting a household ----
 {
   const { clientIp, admit, resetLimitsForTests } = await import('../server/limits.js');

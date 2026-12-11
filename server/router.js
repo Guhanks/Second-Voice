@@ -56,6 +56,7 @@ import {
   describeCode,
   newEnrollCode,
   overview,
+  sendWarning,
   partnerByToken,
   radar,
   report,
@@ -225,6 +226,8 @@ const routes = [
   R('GET', '/api/partner/report', ({ partner }) => report(partner), { auth: 'partner' }),
   R('GET', '/api/partner/enroll', ({ partner }) => currentEnrollCode(partner), { auth: 'partner' }),
   R('POST', '/api/partner/enroll', ({ partner }) => newEnrollCode(partner), { auth: 'partner' }),
+  // Speak a fixed warning about one scam type on every enrolled elder's phone.
+  R('POST', '/api/partner/warn', ({ partner, body }) => sendWarning(partner, body), { auth: 'partner', limit: 'signup' }),
   R('GET', '/api/partner/events', ({ partner }) => sse('org', partner.org_id, { ok: true }), { auth: 'partner' }),
   R('GET', '/api/partner/numbers', ({ partner }) => topNumbers(partnerViewer(partner)), { auth: 'partner' }),
   R('GET', '/api/partner/numbers/check', ({ partner, query }) => checkNumber(query.get('n'), partnerViewer(partner)), { auth: 'partner' }),

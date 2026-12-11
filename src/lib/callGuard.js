@@ -20,8 +20,8 @@ import { afterVerdict } from './session.js';
 
 export const GUARD = {
   WINDOW_MS: 20000, // audio sent per check: long enough for a whole demand
-  FIRST_MS: 7000, // first check after 7 s, then
-  EVERY_MS: 8000, // every 8 s (the previous answer must be back first)
+  FIRST_MS: 5000, // first check after 5 s, then
+  EVERY_MS: 6000, // 6 s after each answer (one check at a time; slow answers are hedged on the server)
   MIN_HEARD_MS: 1500, // skip a check if nobody spoke since the last one
   MAX_MS: 3 * 60 * 1000, // stop listening after 3 minutes
   BLOCKED_MS: 5000, // pure digital silence this long: the phone is blocking the mic

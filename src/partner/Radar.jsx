@@ -20,6 +20,17 @@ export default function Radar({ tick, org }) {
   const fn = useCallback(() => partnerApi.radar(), []);
   const state = useLoad(fn, tick);
   const [copied, setCopied] = useState('');
+  const [sent, setSent] = useState({}); // scam type -> result of "warn my elders"
+
+  async function warn(type) {
+    setSent((s) => ({ ...s, [type]: { busy: true } }));
+    try {
+      const r = await partnerApi.warn(type);
+      setSent((s) => ({ ...s, [type]: r }));
+    } catch (err) {
+      setSent((s) => ({ ...s, [type]: { error: err.code === 'warned_recently' ? 'recent' : 'failed' } }));
+    }
+  }
 
   return (
     <Loaded state={state}>
@@ -60,21 +71,47 @@ export default function Radar({ tick, org }) {
                           {before > 0 ? `, ${Math.round((x.thisWeek / before) * 10) / 10}× the usual` : ''}
                         </h2>
                         <p className="p-warning">“{text}”</p>
+                        {sent[x.type]?.elders != null && (
+                          <p className="p-sent" role="status">
+                            <Icon name="check" size={16} /> Spoken warning sent to {sent[x.type].elders}{' '}
+                            {sent[x.type].elders === 1 ? 'elder' : 'elders'}, each in their own language
+                            {sent[x.type].live ? ` · ${sent[x.type].live} heard it just now` : ''}. Phones that are off hear it
+                            when next opened.
+                          </p>
+                        )}
+                        {sent[x.type]?.error && (
+                          <p className="error-msg">
+                            {sent[x.type].error === 'recent'
+                              ? 'Already sent recently: elders are not warned twice about the same scam within 6 hours.'
+                              : 'Could not send. Check the connection and try again.'}
+                          </p>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        className="btn primary"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(text);
-                            setCopied(x.type);
-                          } catch {
-                            setCopied('');
-                          }
-                        }}
-                      >
-                        <Icon name="copy" size={18} /> {copied === x.type ? 'Copied' : 'Copy warning for customers'}
-                      </button>
+                      <div className="p-rising-actions">
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={sent[x.type]?.busy || sent[x.type]?.elders != null}
+                          onClick={() => warn(x.type)}
+                        >
+                          <Icon name="bell" size={18} />{' '}
+                          {sent[x.type]?.busy ? 'Sending…' : sent[x.type]?.elders != null ? 'Warning sent' : 'Warn my elders (spoken)'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(text);
+                              setCopied(x.type);
+                            } catch {
+                              setCopied('');
+                            }
+                          }}
+                        >
+                          <Icon name="copy" size={18} /> {copied === x.type ? 'Copied' : 'Copy text for SMS / email'}
+                        </button>
+                      </div>
                     </section>
                   );
                 })}

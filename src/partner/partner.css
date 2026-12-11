@@ -588,3 +588,24 @@
 .p-net-sum {
   margin: 0 0 10px;
 }
+
+/* "Warn my elders": the spoken warning button and its result */
+.p-rising-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.p-sent {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  color: var(--f-safe);
+}
+@media (max-width: 720px) {
+  .p-rising-actions {
+    width: 100%;
+  }
+}

@@ -22,6 +22,7 @@ export default function Home({
   reply,
   onPlayReply,
   playingReply,
+  nudge,
 }) {
   const timer = useRef(null);
   const longFired = useRef(false);
@@ -44,9 +45,11 @@ export default function Home({
     <main className="screen home">
       <div className="brand" aria-hidden={!family}>
         <ShieldIcon className="brand-icon" />
-        {family ? <span className="protected">{t(lang, 'protectedBy', { name: family })}</span> : 'Second Voice'}
+        <span className="brand-text">
+          {family ? <span className="protected">{t(lang, 'protectedBy', { name: family })}</span> : 'Second Voice'}
+          {profile?.partner && <span className="partner-line">{profile.partner.name}</span>}
+        </span>
       </div>
-      {profile?.partner && <p className="partner-line">{profile.partner.name}</p>}
 
       {reply && (
         <button type="button" className="reply-banner" onClick={onPlayReply} disabled={playingReply}>
@@ -76,14 +79,19 @@ export default function Home({
           <span className="big-btn-label">{t(lang, 'tap')}</span>
         </button>
       </div>
+      {/* Two different moments, said plainly: after a call (big button) or during one (Call Guard). */}
+      <p className="tap-hint">{t(lang, 'tapHint')}</p>
 
       <div className="tiles">
         <button type="button" className="tile guard" onClick={onGuard}>
           <CallGuardIcon className="tile-icon" />
-          <span>{t(lang, 'guardTile')}</span>
+          <span className="tile-text">
+            <span>{t(lang, 'guardTile')}</span>
+            <small className="tile-hint">{t(lang, 'guardHint')}</small>
+          </span>
         </button>
         {profile && (
-          <button type="button" className={`tile ${checkedIn ? 'done' : 'checkin'}`} onClick={onCheckin}>
+          <button type="button" className={`tile ${checkedIn ? 'done' : 'checkin'} ${nudge && !checkedIn ? 'nudge' : ''}`} onClick={onCheckin}>
             {checkedIn ? <CheckIcon className="tile-icon" /> : <HeartIcon className="tile-icon" />}
             <span>{t(lang, checkedIn ? 'checkinDone' : 'checkinTile')}</span>
           </button>

@@ -21,6 +21,8 @@ export const partnerApi = {
   newEnroll: () => call('/api/partner/enroll', { method: 'POST' }),
   numbers: () => call('/api/partner/numbers'),
   checkNumber: (number) => call(`/api/partner/numbers/check?n=${encodeURIComponent(number)}`),
+  /** Speak a fixed warning about this scam type on every enrolled elder's phone. */
+  warn: (scamType) => call('/api/partner/warn', { method: 'POST', body: { scamType } }),
   live: (handlers) => liveEvents('/api/partner/events', handlers, partnerToken),
 };
 
