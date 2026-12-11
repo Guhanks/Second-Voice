@@ -1,4 +1,5 @@
 import { t } from '../lib/i18n.js';
+import { telHref } from '../lib/http.js';
 import YesNo from './YesNo.jsx';
 import { AlertIcon, CheckIcon, HeartIcon, PhoneIcon, SendIcon, ShieldIcon, StopIcon } from './icons.jsx';
 
@@ -11,8 +12,7 @@ const VERDICT_ICON = { scam: StopIcon, suspicious: AlertIcon, safe: ShieldIcon }
 // then the consent question and alert status.
 export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onHome, emergencyCalls = false, settings }) {
   if (!verdict) return null;
-  const phone = (settings?.phone || '').replace(/\D/g, '');
-  const callHref = phone ? `tel:+${phone.length === 10 ? `91${phone}` : phone}` : null;
+  const callHref = telHref(settings?.phone);
   const contact = settings?.contactName?.trim();
   const Icon = VERDICT_ICON[verdict.risk] || AlertIcon;
   return (
@@ -114,7 +114,7 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
           <PhoneIcon className="alert-icon" />
           <span>
             {t(lang, 'call1930')}
-            {!emergencyCalls && <small>disabled during testing</small>}
+            {!emergencyCalls && <small>demo: does not dial</small>}
           </span>
         </button>
       )}

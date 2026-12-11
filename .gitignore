@@ -10,3 +10,5 @@ eval/audio/
 .DS_Store
 readme.py
 data/
+# Real people's voice recordings: never committed, shipped or deployed
+eval/real-audio

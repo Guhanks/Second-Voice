@@ -45,7 +45,7 @@ import {
 } from './households.js';
 import { notify, subscribe, unsubscribe, vapidKeys } from './push.js';
 import { listenTo, publish } from './live.js';
-import { checkNumber, familyViewer, partnerViewer, reportNumber, topNumbers } from './numbers.js';
+import { checkNumber, deviceViewer, familyViewer, partnerViewer, reportNumber, topNumbers } from './numbers.js';
 import { notifyMissedCheckins, recordCheckin } from './checkin.js';
 import { nextStory } from './stories.js';
 import { createDemoHousehold } from './demo.js';
@@ -215,6 +215,8 @@ const routes = [
   R('POST', '/api/device/check', ({ device, body }) => recordCheck(device, body), { auth: 'device?', limit: 'report' }),
   R('POST', '/api/device/checkin', ({ device, body }) => recordCheckin(device, body), { auth: 'device' }),
   R('GET', '/api/device/events', ({ device }) => sse('device', device.household_id, { ok: true }), { auth: 'device' }),
+  // For a future Android CallScreeningService: is this incoming number reported?
+  R('GET', '/api/device/numbers/check', ({ device, query }) => checkNumber(query.get('n'), deviceViewer(device)), { auth: 'device' }),
 
   // Partner console (banks, insurers, care homes, NGOs, resident associations)
   R('POST', '/api/partner/org', ({ body }) => ({ status: 201, body: createOrg(body) }), { limit: 'signup' }),

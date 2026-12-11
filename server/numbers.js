@@ -32,11 +32,23 @@ export function normaliseNumber(input) {
   let d = String(input || '').replace(/\D/g, '');
   if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
   else if (d.length === 13 && d.startsWith('091')) d = d.slice(3);
+  else if (d.length === 13 && d.startsWith('91') && isTollFree(d.slice(2))) d = d.slice(2); // +91 1800 123 4567
   else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
   if (d.length < 6 || d.length > 15) return null;
   if (/^(\d)\1+$/.test(d)) return null; // 0000000000 and friends
   return d;
 }
+
+/**
+ * Indian toll-free (1800) and shared-cost (1860) numbers: banks', insurers' and
+ * helplines' official lines, registered to the company. They can't be flagged, so a
+ * grudge or a scammer can't poison a real bank's helpline. (Mobiles start with 6-9,
+ * and no landline's local number starts with 0, so nothing else matches.)
+ */
+export const isTollFree = (n) => /^18(00|60)\d{4,7}$/.test(n);
+
+/** A number counts as confirmed once this many families reported it; fewer is a warning, not proof. */
+export const CONFIRMED_AT = 3;
 
 /** "+91 98XXX XX210" for Indian mobiles; otherwise all but the last 3 digits hidden. */
 export function maskNumber(n) {
@@ -51,6 +63,14 @@ const orgOf = (householdId) =>
 export function familyViewer(member) {
   const org = orgOf(member.household_id);
   return { householdId: member.household_id, orgId: org.org_id || null, demo: member.relation === 'demo' || org.demo === 1 };
+}
+/** The elder's paired phone sees what its own family sees (demo phones only the demo). */
+export function deviceViewer(device) {
+  const org = orgOf(device.household_id);
+  const demoMember = getDb()
+    .prepare("SELECT 1 FROM members WHERE household_id = ? AND relation = 'demo' LIMIT 1")
+    .get(device.household_id);
+  return { householdId: device.household_id, orgId: org.org_id || null, demo: !!demoMember || org.demo === 1 };
 }
 export function partnerViewer(admin) {
   const org = getDb().prepare('SELECT demo FROM orgs WHERE id = ?').get(admin.org_id);
@@ -114,21 +134,30 @@ function describe(hash, viewer) {
     )
     .get({ hash, ...viewerParams(viewer) });
   if (!row) return null;
-  return { masked: row.masked, families: row.families, scamType: row.scam_type, firstAt: row.first_at, lastAt: row.last_at };
+  return {
+    masked: row.masked,
+    families: row.families,
+    confirmed: row.families >= CONFIRMED_AT,
+    scamType: row.scam_type,
+    firstAt: row.first_at,
+    lastAt: row.last_at,
+  };
 }
 
 /** Anyone signed in (family or partner) may check a number. */
 export function checkNumber(number, viewer = {}) {
   const n = normaliseNumber(number);
   if (!n) throw new HttpError(400, 'bad_number');
+  if (isTollFree(n)) return { reported: false, tollFree: true, masked: maskNumber(n), families: 0, confirmed: false };
   const found = describe(hashNumber(n), viewer);
-  return found ? { reported: true, ...found } : { reported: false, masked: maskNumber(n), families: 0 };
+  return found ? { reported: true, ...found } : { reported: false, masked: maskNumber(n), families: 0, confirmed: false };
 }
 
 /** Store one household's report of a number. @returns {{hash: string, added: boolean}} */
 export function recordReport({ number, householdId, scamType = null, at = now() }) {
   const n = normaliseNumber(number);
   if (!n) throw new HttpError(400, 'bad_number');
+  if (isTollFree(n)) throw new HttpError(400, 'toll_free');
   const type = SCAM_TYPES.includes(scamType) && scamType !== 'none' ? scamType : null;
   const hash = hashNumber(n);
   const d = getDb();
@@ -186,6 +215,7 @@ export function topNumbers(viewer = {}, { days = 30, limit = 15 } = {}) {
       id: r.id, // a stable key for lists (two numbers can share a masked form)
       masked: r.masked,
       families: r.families,
+      confirmed: r.families >= CONFIRMED_AT,
       mine: r.mine || 0,
       scamType: r.scam_type,
       firstAt: r.first_at,

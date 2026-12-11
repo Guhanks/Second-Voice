@@ -180,7 +180,8 @@ function NumberNetwork({ tick }) {
       <h2>Scam Number Network</h2>
       <p className="muted small" style={{ marginTop: 0 }}>
         Numbers that families reported after a scam call, newest first, shared across every family and partner on Second
-        Voice. Shown masked; the full number is never stored.
+        Voice. Shown masked; the full number is never stored. Confirmed once 3 families report it; official 1800 / 1860
+        lines can’t be flagged.
       </p>
       <div className="p-grid">
         <Loaded state={state}>
@@ -207,7 +208,10 @@ function NumberNetwork({ tick }) {
                       <tr key={x.id || x.masked}>
                         <td className="mono">{x.masked}</td>
                         <td>{SCAM_TYPE_LABEL[x.scamType] || 'Scam'}</td>
-                        <td className="num">{x.families}</td>
+                        <td className="num">
+                          {x.families}
+                          {!x.confirmed && <small className="muted"> unconfirmed</small>}
+                        </td>
                         <td className="num">{x.mine}</td>
                         <td>{timeAgo(x.lastAt)}</td>
                       </tr>

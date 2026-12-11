@@ -145,5 +145,7 @@ export async function audioUrl(path, token, { signal } = {}) {
 export function telHref(phone) {
   const digits = String(phone || '').replace(/[^\d+]/g, '');
   if (!digits) return null;
-  return `tel:${digits.startsWith('+') ? digits : digits.length === 10 ? `+91${digits}` : `+${digits}`}`;
+  if (digits.startsWith('+')) return `tel:${digits}`;
+  const n = digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits; // "098765 43210"
+  return `tel:${n.length === 10 ? `+91${n}` : `+${n}`}`;
 }

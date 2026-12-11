@@ -82,6 +82,20 @@ export default function Connect({ elderName, initialDevices, onPaired }) {
           <p className="muted small" style={{ margin: 0 }}>
             Or open <b>{window.location.host}/app</b> on their phone and enter this code.
           </p>
+          {/* Not in the same room: send the same link on WhatsApp. It works once, for 15 minutes. */}
+          {left > 0 && (
+            <a
+              className="btn ghost block"
+              style={{ marginTop: 12 }}
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `Tap this on your phone to turn on Second Voice (works once, for 15 minutes): ${pair.url}`,
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icon name="send" /> Send the link on WhatsApp
+            </a>
+          )}
           <p className="waiting" style={{ marginTop: 14 }}>
             <span className="spin" /> Waiting for {elderName}’s phone… {left > 0 ? `${mm}:${ss}` : 'expired'}
           </p>

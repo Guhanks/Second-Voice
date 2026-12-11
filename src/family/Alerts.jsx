@@ -195,7 +195,7 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
               disabled={!emergencyOn}
               onClick={() => emergencyOn && (window.location.href = 'tel:1930')}
             >
-              <Icon name="phone" /> Call 1930 cyber helpline{emergencyOn ? '' : ' (disabled during testing)'}
+              <Icon name="phone" /> Call 1930 cyber helpline{emergencyOn ? '' : ' (demo: does not dial)'}
             </button>
           </div>
 

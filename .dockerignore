@@ -10,3 +10,5 @@ eval/*.wav
 readme.py
 data
 eval/audio
+# Real people's voice recordings: never committed, shipped or deployed
+eval/real-audio
