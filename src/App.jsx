@@ -32,6 +32,24 @@ const setLevel = (v) => document.documentElement.style.setProperty('--level', v.
 
 const params = new URLSearchParams(window.location.search);
 const DEMO_PARAM = params.get('demo'); // "1" = canned verdicts, "live" = real API on demo transcripts
+// Presenter phone: holding the big button runs a canned scam call (a stage backup).
+// Off for everyone else, so an elder who presses and holds gets a normal check.
+// Turn on once with /app?presenter=1 (off again with ?presenter=0).
+if (params.has('presenter')) {
+  try {
+    if (params.get('presenter') === '0') localStorage.removeItem('sv.presenter');
+    else localStorage.setItem('sv.presenter', '1');
+  } catch {
+    /* private mode */
+  }
+}
+const presenterPhone = () => {
+  try {
+    return Boolean(DEMO_PARAM) || localStorage.getItem('sv.presenter') === '1';
+  } catch {
+    return Boolean(DEMO_PARAM);
+  }
+};
 const PAIR_PARAM = params.get('pair'); // from the QR code shown in the Family app
 const EMPTY_UI = {
   mode: 'listen',
@@ -201,50 +219,123 @@ export default function App() {
     document.documentElement.style.setProperty('--text-scale', String(profile?.textScale || 1));
   }, [profile?.textScale]);
 
-  // A family member's message: shown big and spoken aloud (after any session in progress).
-  const deliverMessage = useCallback(
+  // Messages: a family member's reply, or a partner's warning. One on screen at a
+  // time, shown big and spoken aloud; the rest wait (family first) while a check,
+  // a story or another message is on, so nothing is cut off, recorded or lost.
+  const messageRef = useRef(null);
+  messageRef.current = message;
+  const shownWarnings = useRef(new Set());
+  const markWarningHeard = (m) => {
+    if (m?.warningId) store.set('sv.warning.heard', m.warningId);
+    if (m?.replyId) store.set('sv.reply.heard', m.replyId);
+  };
+  const showMessage = useCallback(
     (m) => {
       setMessage(m);
-      speak(`${t(settings.lang, 'replyFrom', { name: m.by })}. ${m.text}`, settings.lang, { mode: settings.voiceMode });
+      // Heard once spoken. Before the first tap the browser may refuse to speak: then
+      // it counts once the elder has seen it and closed it.
+      speak(`${t(settings.lang, 'replyFrom', { name: m.by })}. ${m.text}`, settings.lang, { mode: settings.voiceMode }).then(
+        (ok) => ok && markWarningHeard(m),
+      );
     },
     [settings.lang, settings.voiceMode],
   );
+  const queueMessage = useCallback(
+    (m) => {
+      if (!sessionRef.current && screenRef.current !== 'story' && !messageRef.current) return showMessage(m);
+      const q = pendingMessages.current;
+      const firstWarning = q.findIndex((x) => x.warningId);
+      if (m.warningId || firstWarning < 0) q.push(m);
+      else q.splice(firstWarning, 0, m); // family replies go ahead of partner warnings
+    },
+    [showMessage],
+  );
+  const nextMessage = () => {
+    if (messageRef.current) return; // shown when the one on screen is closed
+    const m = pendingMessages.current.shift();
+    if (m) showMessage(m);
+  };
+  const closeMessage = () => {
+    markWarningHeard(messageRef.current);
+    setMessage(null);
+    messageRef.current = null;
+    setTimeout(nextMessage, 300);
+  };
   // A partner's spoken warning ("many fake police calls this week"): fixed text in the
-  // elder's language, delivered like a family message, once per warning.
+  // elder's language, once per warning.
   const deliverWarning = useCallback(
     (w) => {
-      if (!w?.id || store.get('sv.warning.heard') === w.id || Date.now() - (w.at || 0) > 48 * 3600000) return;
-      store.set('sv.warning.heard', w.id);
+      if (!w?.id || store.get('sv.warning.heard') === w.id || shownWarnings.current.has(w.id)) return;
+      if (Date.now() - (w.at || 0) > 48 * 3600000) return;
+      shownWarnings.current.add(w.id);
       const L = settings.lang;
       const key = `warn_${w.scamType}`;
       const line = t(L, key) === key ? t(L, 'warn_other') : t(L, key);
-      const m = { by: w.from, text: `${line} ${t(L, 'warnRule')}` };
-      if (sessionRef.current || screenRef.current === 'story') pendingMessages.current.push(m);
-      else deliverMessage(m);
+      queueMessage({ by: w.from, text: `${line} ${t(L, 'warnRule')}`, warningId: w.id });
     },
-    [settings.lang, deliverMessage],
+    [settings.lang, queueMessage],
   );
+  // A family reply: live, or (if the phone was offline or the connection dropped) the
+  // newest one from the profile, within 2 hours. Spoken once.
+  const shownReplies = useRef(new Set());
+  const deliverReply = useCallback(
+    (r) => {
+      if (!r?.text) return;
+      if (r.id && (store.get('sv.reply.heard') === r.id || shownReplies.current.has(r.id))) return;
+      if (r.id) shownReplies.current.add(r.id);
+      queueMessage({ by: r.by, text: r.text, replyId: r.id });
+    },
+    [queueMessage],
+  );
+  // Fresh profile (checked in today, language, family, warnings) when the app comes
+  // back to the front and every 15 minutes, so a phone left open overnight stays right.
+  // A phone the family removed finds out here (loadProfile unpairs on 401).
+  const refreshProfile = useCallback(() => {
+    if (!deviceToken() || sessionRef.current) return;
+    loadProfile().then((p) => {
+      setProfile(p);
+      if (!p) goHomeRef.current?.();
+    });
+  }, []);
+  useEffect(() => {
+    if (!profile) return undefined;
+    const onVisible = () => document.visibilityState === 'visible' && refreshProfile();
+    document.addEventListener('visibilitychange', onVisible);
+    const id = setInterval(refreshProfile, 15 * 60000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(id);
+    };
+  }, [Boolean(profile), refreshProfile]);
   useEffect(() => {
     if (!profile || !deviceToken()) return undefined;
+    let connected = false;
     return deviceApi.live({
-      reply: (m) => {
-        // During a check or a story, the message waits: it would be cut off or recorded.
-        if (sessionRef.current || screenRef.current === 'story') pendingMessages.current.push(m);
-        else deliverMessage(m);
+      hello: () => {
+        if (connected) refreshProfile(); // back after a dropped connection: catch up
+        connected = true;
       },
+      reply: (m) => deliverReply(m),
       warning: (w) => deliverWarning(w),
-      // The family deleted their household on Second Voice: this phone is no longer paired.
+      // The family deleted their household, or removed this phone.
       deleted: () => {
         unpair();
         setProfile(null);
         goHomeRef.current?.();
       },
+      unauthorized: refreshProfile, // the sign-in stopped working: check, and unpair if so
     });
-  }, [Boolean(profile), deliverMessage, deliverWarning]);
-  // Sent while this phone was off: heard when the app is next opened.
+  }, [Boolean(profile), deliverReply, deliverWarning, refreshProfile]);
+  // Sent while this phone was off (or between connections): heard when the app is next
+  // open on the home screen, after the greeting. Family replies first.
   useEffect(() => {
-    if (profile?.warning && screen === 'home') deliverWarning(profile.warning);
-  }, [profile?.warning?.id, screen === 'home', deliverWarning]);
+    if ((!profile?.warning && !profile?.latestReply) || screen !== 'home') return undefined;
+    const id = setTimeout(() => {
+      if (profile.latestReply && Date.now() - (profile.latestReply.createdAt || 0) < 2 * 3600000) deliverReply(profile.latestReply);
+      if (profile.warning) deliverWarning(profile.warning);
+    }, 6000);
+    return () => clearTimeout(id);
+  }, [profile?.warning?.id, profile?.latestReply?.id, screen === 'home', deliverWarning, deliverReply]);
 
   // A gentle reminder from 30 minutes before the check-in time, so the family
   // isn't told "missed" just because the elder forgot. Once a day, on the home screen.
@@ -262,10 +353,12 @@ export default function App() {
       if (nowMin < due - 30 || nowMin > due + 180) return;
       setNudge(true);
       const day = ist.slice(0, 10);
-      if (store.get('sv.checkin.nudged') === day || sessionRef.current || screenRef.current !== 'home') return;
-      store.set('sv.checkin.nudged', day);
+      if (store.get('sv.checkin.nudged') === day || sessionRef.current || screenRef.current !== 'home' || messageRef.current) return;
       const L = settings.lang;
-      speak(t(L, 'checkinNudge', { tile: t(L, 'checkinTile') }), L, { mode: settings.voiceMode });
+      // Counted once actually spoken (the browser may refuse before the first tap).
+      speak(t(L, 'checkinNudge', { tile: t(L, 'checkinTile') }), L, { mode: settings.voiceMode }).then(
+        (ok) => ok && store.set('sv.checkin.nudged', day),
+      );
     };
     const first = setTimeout(check, 8000); // after the greeting, never over it
     const id = setInterval(check, 60000);
@@ -275,11 +368,6 @@ export default function App() {
     };
   }, [profile?.checkinBy, profile?.checkedInToday, settings.lang, settings.voiceMode]);
 
-  const flushMessages = () => {
-    const m = pendingMessages.current.pop();
-    pendingMessages.current = [];
-    if (m) deliverMessage(m);
-  };
 
   const goHome = useCallback(() => {
     sessionRef.current?.abort();
@@ -319,6 +407,7 @@ export default function App() {
       }
     },
     say: async (text, code) => {
+      if (ctl.signal.aborted) return; // a cancelled check must not speak over the next one
       setLang(code);
       // `speaking` lets the screen show the mic is NOT open yet, so nobody talks over the app.
       setUi((u) => ({ ...u, speaking: true, caption: u.mode === 'result' ? u.caption : text }));
@@ -329,10 +418,11 @@ export default function App() {
       }
     },
     prefetch: (text, code) => prefetchSpeech(text, code, settings.voiceMode),
-    waitButton: () =>
+    // tapOnly: the screen says "Tap Yes or No" (Call Guard: only a tap counts).
+    waitButton: ({ tapOnly = false } = {}) =>
       new Promise((resolve) => {
         answerRef.current = resolve;
-        setAsking(true);
+        setAsking(tapOnly ? 'tap' : true);
       }),
     clearButton: () => {
       answerRef.current = null;
@@ -409,7 +499,7 @@ export default function App() {
         if (!sessionRef.current) {
           releaseMic();
           setLevel(0);
-          setTimeout(flushMessages, 300);
+          setTimeout(nextMessage, 300);
         }
       }
     },
@@ -530,7 +620,7 @@ export default function App() {
           nudge={nudge}
           callHref={callHref}
           onTap={() => startCheck(false)}
-          onLongPress={() => startCheck(true)}
+          onLongPress={presenterPhone() ? () => startCheck(true) : undefined}
           onCheckin={startCheckin}
           onGuard={startGuard}
           onStories={() => {
@@ -569,7 +659,7 @@ export default function App() {
           voiceMode={settings.voiceMode}
           onHome={() => {
             goHome();
-            setTimeout(flushMessages, 300); // messages that arrived during the story
+            setTimeout(nextMessage, 300); // messages that arrived during the story
           }}
         />
       )}
@@ -607,7 +697,7 @@ export default function App() {
       )}
 
       {message && (screen === 'home' || screen === 'result') && (
-        <button type="button" className="family-message" onClick={() => setMessage(null)}>
+        <button type="button" className="family-message" onClick={closeMessage}>
           <span className="fm-from">{t(L, 'replyFrom', { name: message.by })}</span>
           <span className={`fm-text ${message.text.length > 120 ? 'long' : ''}`}>{message.text}</span>
           <span className="fm-ok">{t(L, 'home')}</span>

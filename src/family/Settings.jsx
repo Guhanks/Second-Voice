@@ -34,7 +34,10 @@ function VoiceRecorder({ state, refresh }) {
     audioRef.current.play().catch(() => setMsg('Could not play the recording.'));
   }
 
+  const starting = useRef(false);
   async function start() {
+    if (starting.current || rec) return; // a second tap while the mic prompt is open
+    starting.current = true;
     setMsg('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -65,7 +68,9 @@ function VoiceRecorder({ state, refresh }) {
       mr.start();
       setSecs(0);
       setRec(mr);
+      starting.current = false;
     } catch {
+      starting.current = false;
       setMsg('Microphone not available. Allow microphone access and try again.');
     }
   }
@@ -269,8 +274,9 @@ export default function Settings({ state, nav, refresh, onSignOut, onDeleted }) 
           <p className="section-title">{h.partner.name}</p>
           <div className="card-f small">
             <p style={{ marginTop: 0 }}>
-              Second Voice is offered to you by <b>{h.partner.name}</b>. They see totals and the types of scam calls, never
-              what was said, and never your family’s names or numbers.
+              Second Voice is offered to you by <b>{h.partner.name}</b>. They see totals, the types of scam calls and an
+              anonymous feed of checks, never what was said, and never your family’s names or numbers. If you share,
+              they also see {h.elderName}’s name with whether they checked in today.
             </p>
             <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
               <input
@@ -324,7 +330,17 @@ export default function Settings({ state, nav, refresh, onSignOut, onDeleted }) 
           speaker) is sent to Google’s Gemini AI. Second Voice does not keep the audio. While Second Voice runs on Google’s
           free tier, Google may use it to improve its products.
         </p>
-        <button type="button" className="btn ghost block" onClick={onSignOut}>
+        <button
+          type="button"
+          className="btn ghost block"
+          onClick={() =>
+            window.confirm(
+              `Sign out of this phone? To get back in, another family member sends you an invite link. ${
+                state.members?.length > 1 ? '' : 'You are the only member: to remove your data, use “Delete everything” instead. '
+              }`.trim(),
+            ) && onSignOut()
+          }
+        >
           Sign out of this phone
         </button>
         {deleting === null ? (

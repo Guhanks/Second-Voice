@@ -14,10 +14,11 @@
     "make-audio": "node scripts/make-audio-cases.mjs",
     "make-calls": "node scripts/make-call-clips.mjs",
     "guard-check": "node scripts/guard-check.mjs",
-    "listen-check": "node scripts/listen-check.mjs"
+    "listen-check": "node scripts/listen-check.mjs",
+    "i18n-review": "node scripts/i18n-review.mjs"
   },
   "engines": {
-    "node": ">=18.18"
+    "node": ">=22.13"
   },
   "dependencies": {
     "web-push": "^4.0.0"

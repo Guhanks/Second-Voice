@@ -60,6 +60,7 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
         refresh();
       }
       setAlert(a);
+      setError('');
     } catch {
       setError('This alert could not be loaded.');
     }

@@ -18,6 +18,10 @@ export default function CallGuard({ lang, ui, onStop, onHome }) {
   if (scam) {
     return (
       <main className="screen guard guard-scam" role="alert">
+        {/* Always a way out: stops the speaking at once (e.g. if it was a mistake). */}
+        <button type="button" className="corner-btn" onClick={onHome} aria-label="Back">
+          <CloseIcon />
+        </button>
         <StopIcon className="guard-stop-icon" />
         <h1 className="guard-scam-label">{t(lang, 'label_scam')}</h1>
         <p className="guard-end">{t(lang, 'guardEndCall')}</p>
@@ -37,7 +41,8 @@ export default function CallGuard({ lang, ui, onStop, onHome }) {
         <CloseIcon />
       </button>
 
-      <div className="guard-pill" aria-live="polite">
+      {/* No aria-live: a timer read out every second would talk over the app. */}
+      <div className="guard-pill">
         {g.phase === 'listening' ? (
           <>
             <span className="rec-dot" aria-hidden="true" /> {t(lang, 'guardOn')} · {mmss(g.elapsed || 0)}

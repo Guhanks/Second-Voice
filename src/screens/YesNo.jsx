@@ -3,10 +3,11 @@ import { CheckIcon, CrossIcon } from './icons.jsx';
 
 // Two huge answer buttons, shown whenever the app asks a yes/no question.
 // They work alongside the spoken answer, and on their own when there is no mic.
-export default function YesNo({ lang, onAnswer }) {
+// tapOnly: Call Guard, where the caller may still be on speaker: only a tap counts.
+export default function YesNo({ lang, onAnswer, tapOnly = false }) {
   return (
     <div className="yesno">
-      <p className="hint">{t(lang, 'sayYesNo')}</p>
+      <p className="hint">{t(lang, tapOnly ? 'tapYesNo' : 'sayYesNo')}</p>
       <div className="yesno-row">
         <button type="button" className="answer yes" onClick={() => onAnswer('yes')}>
           <CheckIcon className="answer-icon" />

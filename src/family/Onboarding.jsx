@@ -22,10 +22,26 @@ export default function Onboarding({ onSignedIn, onDone }) {
   const [partner, setPartner] = useState(null); // { name, kind } | { invalid: true }
   const [orgShare, setOrgShare] = useState(true);
   useEffect(() => {
-    if (!orgCode) return;
-    familyApi.partner(orgCode).then(setPartner, () => setPartner({ invalid: true }));
+    if (!orgCode) return undefined;
+    let stop = false;
+    let tries = 0;
+    const look = () =>
+      familyApi.partner(orgCode).then(
+        (p) => !stop && setPartner(p),
+        (err) => {
+          if (stop) return;
+          if (err.status === 404) return setPartner({ invalid: true });
+          // Server waking up (Render free plan) or no connection: keep the code, try again.
+          if (++tries < 8) setTimeout(look, 4000);
+        },
+      );
+    look();
+    return () => {
+      stop = true;
+    };
   }, [orgCode]);
-  const withPartner = partner?.name ? orgCode : undefined;
+  // Sent unless the server said the code is unknown; it checks the code again on sign-up.
+  const withPartner = orgCode && !partner?.invalid ? orgCode : undefined;
 
   async function create(e) {
     e.preventDefault();
@@ -70,6 +86,14 @@ export default function Onboarding({ onSignedIn, onDone }) {
             <b>Offered free by {partner.name}</b>
             <br />
             <span className="muted small">Your parent is protected by Second Voice through {partner.name}.</span>
+            {partner.demo && (
+              <>
+                <br />
+                <span className="muted small">
+                  This is a demo partner: your family joins the demo, and everything in it is deleted after 30 days.
+                </span>
+              </>
+            )}
           </span>
         </div>
       )}

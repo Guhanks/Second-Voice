@@ -93,6 +93,7 @@ export async function generateJson({
     let inflight = 0;
     let started = 0;
     let done = false;
+    let noMore = false; // a "won't help to try another model" error came back: start nothing new
     let hedge = null;
     const running = new Map(); // AbortController -> model
     const finish = (out) => {
@@ -108,7 +109,7 @@ export async function generateJson({
     const launch = () => {
       if (done) return;
       const left = deadline - Date.now();
-      if (!queue.length || left < 1000) {
+      if (noMore || !queue.length || left < 1000) {
         if (!inflight) finish(last);
         return;
       }
@@ -125,7 +126,14 @@ export async function generateJson({
         last = out;
         if (out.body.error === 'rate_limited') coolUntil.set(model, Date.now() + (out.retryMs || 60000));
         if (out.body.error === 'overloaded' || out.body.error === 'upstream_unreachable') bench(model);
-        if (!RETRYABLE.has(out.body.error)) return finish(out); // bad key, blocked content: another model won't help
+        if (!RETRYABLE.has(out.body.error)) {
+          // Bad key, blocked content: another model won't help. But a request already
+          // running (a hedge) may still answer, so let it finish first.
+          noMore = true;
+          clearTimeout(hedge);
+          if (!inflight) finish(out);
+          return;
+        }
         console.warn(`${tag}: ${model} -> ${out.body.error}, trying next model`);
         launch();
       });

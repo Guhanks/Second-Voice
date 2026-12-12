@@ -131,7 +131,15 @@ export default function PartnerApp() {
         </nav>
         <span className="grow" />
         <p className="p-side-note">You see counts and scam types only, never what was said or who the family is.</p>
-        <button type="button" className="p-link" onClick={signOut}>
+        <button
+          type="button"
+          className="p-link"
+          onClick={() =>
+            (org?.demo ||
+              window.confirm('Sign out of this partner console? There is no password: this browser is the only way in.')) &&
+            signOut()
+          }
+        >
           {org?.demo ? 'Leave the demo' : 'Sign out'}
         </button>
       </aside>

@@ -75,8 +75,10 @@ export const store = {
  */
 export function liveEvents(url, handlers, token) {
   let stopped = false;
+  let hidden = false;
   let retry = 1000;
   let ctl = null;
+  let timer = null;
   const dispatch = (block) => {
     let event = 'message';
     const data = [];
@@ -95,7 +97,7 @@ export function liveEvents(url, handlers, token) {
     }
   };
   const open = async () => {
-    if (stopped || typeof fetch === 'undefined') return;
+    if (stopped || hidden || typeof fetch === 'undefined') return;
     ctl = new AbortController();
     try {
       const t = token?.();
@@ -104,6 +106,7 @@ export function liveEvents(url, handlers, token) {
         cache: 'no-store',
         signal: ctl.signal,
       });
+      if (res.status === 401) handlers.unauthorized?.(); // signed out or removed: let the app check
       if (!res.ok || !res.body) throw new Error(`http_${res.status}`);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -111,7 +114,10 @@ export function liveEvents(url, handlers, token) {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        buf += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
+        buf += decoder.decode(value, { stream: true });
+        // CRLF may be split across chunks: normalise only up to a trailing "\r".
+        const cut = buf.endsWith('\r') ? buf.length - 1 : buf.length;
+        buf = buf.slice(0, cut).replace(/\r\n?/g, '\n') + buf.slice(cut);
         let i;
         while ((i = buf.indexOf('\n\n')) >= 0) {
           dispatch(buf.slice(0, i));
@@ -121,12 +127,33 @@ export function liveEvents(url, handlers, token) {
     } catch {
       /* dropped, refused or stopped: retry below unless stopped */
     }
-    if (!stopped) setTimeout(open, (retry = Math.min(retry * 2, 30000)));
+    if (!stopped && !hidden) timer = setTimeout(open, (retry = Math.min(retry * 2, 30000)));
   };
+  // A page left by a full navigation can sit in the browser's back/forward cache with
+  // this stream still open, holding one of the ~6 connections a browser allows per
+  // site over HTTP/1.1 (localhost, a laptop demo) until the next ping. Enough of those
+  // and the next page's requests stall. So: close it when the page is hidden, and open
+  // a fresh one if the page comes back from that cache.
+  const onHide = () => {
+    hidden = true;
+    clearTimeout(timer);
+    ctl?.abort();
+  };
+  const onShow = (e) => {
+    if (!e.persisted || stopped) return;
+    hidden = false;
+    retry = 1000;
+    open();
+  };
+  globalThis.addEventListener?.('pagehide', onHide);
+  globalThis.addEventListener?.('pageshow', onShow);
   open();
   return () => {
     stopped = true;
+    clearTimeout(timer);
     ctl?.abort();
+    globalThis.removeEventListener?.('pagehide', onHide);
+    globalThis.removeEventListener?.('pageshow', onShow);
   };
 }
 

@@ -47,7 +47,8 @@ try {
   check('family dashboard', await F.until(`!!document.querySelector('.elder-hero')`));
   await F.shot('fam-dashboard-empty');
 
-  // ---- Elder: scam check (demo case, long-press), says yes to telling Priya
+  // ---- Elder: scam check (demo case, long-press on a presenter phone), says yes to telling Priya
+  await E.go(`${BASE}/app?presenter=1`);
   await E.js(`(()=>{const b=document.querySelector('.big-btn'); b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); return true})()`);
   await sleep(1700);
   await E.js(`document.querySelector('.big-btn').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))`);
@@ -113,12 +114,12 @@ try {
   const errsBefore = [...(await F.errors()), ...(await E.errors())];
   const famToken = await F.js(`localStorage.getItem('sv.family.token')`);
   await F.go(`${BASE}/family/settings`);
-  await F.until(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Delete everything'))`);
-  await F.clickText('button', 'Delete everything');
+  const found = await F.until(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Delete everything'))`);
+  const clicked = await F.clickText('button', 'Delete everything');
   check(
     'delete asks first, and says it is for every member',
     await F.until(`document.body.textContent.includes('every member')`, 5000),
-    await F.js(`Promise.race([fetch('/api/family/state',{headers:{authorization:'Bearer '+localStorage.getItem('sv.family.token')}}).then(r=>'state '+r.status),new Promise(r=>setTimeout(()=>r('state fetch hung 8s'),8000))])`),
+    `found=${found} clicked=${clicked} path=${await F.js('location.pathname')} page="${await F.js(`document.body.innerText.slice(0,120).replace(/\\s+/g,' ')`)}"`,
   );
   await F.shot('fam-delete-confirm');
   await F.click('#delete-everything');

@@ -26,7 +26,7 @@ export function createDemoHousehold({ orgCode } = {}) {
     elderLang: 'ta',
     relation: 'demo',
     orgCode: orgCode || undefined,
-  });
+  }, { internal: true });
 
   // A second family member and the elder's (pretend) phone.
   const raviId = newId('mem');

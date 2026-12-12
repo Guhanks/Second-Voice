@@ -2,14 +2,27 @@
 // Kept in memory: right for one server process (Render, the laptop). Several
 // instances would move these counters to Redis (see ARCHITECTURE.md).
 //
-//   per minute:  ai 30 · report 20 · signup 10 · everything else 240
-//   per day:     ai 300 per IP (AI_DAILY_PER_IP; 0 = off; this machine is exempt)
+//   per minute:  ai 30 · report 20 · signup 10 · other POSTs 240 (GETs are not limited)
+//   per day:     ai 300 per IP (this machine is exempt)
 //   at once:     6 AI calls per IP, 30 in total; more get "busy" instead of queueing
+// Each can be changed with an environment variable (0 = no limit): RATE_AI_PER_MIN,
+// RATE_REPORT_PER_MIN, RATE_SIGNUP_PER_MIN, RATE_DEFAULT_PER_MIN, AI_DAILY_PER_IP,
+// AI_AT_ONCE_PER_IP, AI_AT_ONCE_TOTAL. A venue where every judge shares one Wi-Fi IP,
+// or a proxy in front (Vercel -> Render), needs them raised: see render.yaml.
 
-export const LIMITS = { ai: 30, report: 20, signup: 10, default: 240 };
-const AI_PER_DAY = () => Number(process.env.AI_DAILY_PER_IP ?? 300);
-const AI_AT_ONCE_PER_IP = 6;
-const AI_AT_ONCE_TOTAL = 30;
+const env = (name, fallback) => {
+  const v = process.env[name];
+  return v === undefined || v.trim() === '' || !Number.isFinite(Number(v)) ? fallback : Number(v);
+};
+const perMinute = (kind) =>
+  ({
+    ai: env('RATE_AI_PER_MIN', 30),
+    report: env('RATE_REPORT_PER_MIN', 20),
+    signup: env('RATE_SIGNUP_PER_MIN', 10),
+  })[kind] ?? env('RATE_DEFAULT_PER_MIN', 240);
+const AI_PER_DAY = () => env('AI_DAILY_PER_IP', 300);
+const AI_AT_ONCE_PER_IP = () => env('AI_AT_ONCE_PER_IP', 6);
+const AI_AT_ONCE_TOTAL = () => env('AI_AT_ONCE_TOTAL', 30);
 
 const buckets = new Map();
 function over(key, ms, max) {
@@ -36,11 +49,13 @@ const LOOPBACK = /^(?:::1|127\.|::ffff:127\.)/;
  */
 export function admit(ip, kind) {
   const who = ip || '?';
-  if (over(`${kind}|${who}`, 60000, LIMITS[kind] ?? LIMITS.default)) return { error: tooMany('too_many_requests') };
+  if (over(`${kind}|${who}`, 60000, perMinute(kind))) return { error: tooMany('too_many_requests') };
   if (kind !== 'ai') return { release: () => {} };
   if (!LOOPBACK.test(who) && over(`day|${who}`, 86400000, AI_PER_DAY())) return { error: tooMany('daily_limit') };
   const mine = inflight.get(who) || 0;
-  if (mine >= AI_AT_ONCE_PER_IP || inflightTotal >= AI_AT_ONCE_TOTAL) return { error: tooMany('busy') };
+  const perIp = AI_AT_ONCE_PER_IP();
+  const total = AI_AT_ONCE_TOTAL();
+  if ((perIp && mine >= perIp) || (total && inflightTotal >= total)) return { error: tooMany('busy') };
   inflight.set(who, mine + 1);
   inflightTotal += 1;
   let done = false;

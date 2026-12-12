@@ -35,6 +35,7 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
     .slice(0, 6);
 
   async function makeInvite() {
+    setInvite(null);
     setSheet('invite');
     try {
       const inv = await familyApi.invite();

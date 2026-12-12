@@ -14,7 +14,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { analyze } from '../server/analyze.js';
 import { listen } from '../server/listen.js';
-import { recentUsage } from '../server/gemini.js';
+import { models, recentUsage } from '../server/gemini.js';
 import { LANGS } from '../src/lib/languages.js';
 import { toAppWav } from './wav.mjs';
 
@@ -34,6 +34,10 @@ const PRICE_USD = {
   'gemini-3.5-flash-lite': { in: 0.3, out: 2.5 },
 };
 const INR_PER_USD = 90; // a round, conservative rate
+// Priced as if the first model answered every check, which is what a paid key does.
+// (On the free tier slow or busy models hand over to cheaper ones; pricing those
+// would understate the real cost.)
+const PRIMARY = PRICE_USD[models()[0]] ? models()[0] : 'gemini-3.6-flash';
 const GAP_MS = 4500; // space calls out so the free tier's per-minute limit doesn't skew results
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../eval/${f}`, import.meta.url), 'utf8'));
@@ -81,12 +85,10 @@ function summarise(rows) {
   const scams = done.filter((r) => isScam(r.c));
   const legit = done.filter((r) => !isScam(r.c));
   const typed = scams.filter((r) => r.c.type);
+  const p = PRICE_USD[PRIMARY];
   const costs = done
-    .filter((r) => r.usage && PRICE_USD[r.usage.model])
-    .map((r) => {
-      const p = PRICE_USD[r.usage.model];
-      return ((r.usage.input * p.in + r.usage.output * p.out) / 1e6) * INR_PER_USD;
-    });
+    .filter((r) => r.usage)
+    .map((r) => ((r.usage.input * p.in + r.usage.output * p.out) / 1e6) * INR_PER_USD);
   const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   return {
     total: rows.length,
@@ -124,7 +126,7 @@ function section(title, s, rows) {
     `| Passed as expected | ${s.passed} of ${s.total - s.errors} |`,
     `| Time to verdict | ${s1(s.p50)} s median, ${s1(s.p90)} s at the 90th percentile (includes network) |`,
     `| Tokens per check | ${Math.round(s.inTokens || 0)} in, ${Math.round(s.outTokens || 0)} out (incl. thinking) |`,
-    `| **Cost per check** | **₹${s.rupees == null ? '–' : s.rupees.toFixed(3)}** at the paid price from 1 Jan 2027 (free tier today) |`,
+    `| **Cost per check** | **₹${s.rupees == null ? '–' : s.rupees.toFixed(3)}** on ${PRIMARY} at the paid price from 1 Jan 2027 (free tier today) |`,
     '',
     '<details><summary>Every case</summary>',
     '',
@@ -220,6 +222,9 @@ const md = [
   '',
   `Tokens come from Gemini's own \`usageMetadata\` for each call. Prices: Google's published paid tier per 1M tokens`,
   `(gemini-3.6-flash: $1.50 input / $7.50 output from 1 Jan 2027; $0.75 / $3.75 until then), at ₹${INR_PER_USD} per US$.`,
+  `Every check is priced as if ${PRIMARY} answered it, as on a paid key: on the free tier busy models hand over to`,
+  'cheaper ones, and pricing those would understate the cost. Audio input is priced at the text rate here; if Google',
+  'charges more for audio, the voice figure is higher. A slow answer can also start a second, hedged request.',
   '',
 ].join('\n');
 writeFileSync('eval/RESULTS.md', md);

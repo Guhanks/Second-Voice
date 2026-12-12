@@ -30,6 +30,7 @@ export default function Home({
 
   const down = () => {
     longFired.current = false;
+    if (!onLongPress) return; // not a presenter phone: press and hold is just a press
     timer.current = setTimeout(() => {
       longFired.current = true;
       onLongPress();

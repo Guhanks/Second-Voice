@@ -43,7 +43,7 @@ export default function Listening({ lang, ui, asking, onAnswer, onHome, choices,
           <p className="interim">“{ui.interim}”</p>
         </div>
       )}
-      {asking && <YesNo lang={lang} onAnswer={onAnswer} />}
+      {asking && <YesNo lang={lang} onAnswer={onAnswer} tapOnly={asking === 'tap'} />}
       {choices && (
         <div className="choices">
           {choices.map((c) => (

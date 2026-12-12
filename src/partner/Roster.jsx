@@ -25,13 +25,13 @@ export default function Roster({ tick }) {
               </div>
             </header>
             <div className="chips p-filters" role="group" aria-label="Filter by status">
-              <button type="button" className={`chip ${active === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>
+              <button type="button" className={`chip ${active === 'all' ? 'on' : ''}`} aria-pressed={active === 'all'} onClick={() => setFilter('all')}>
                 All · {r.elders.length}
               </button>
               {Object.keys(STATUS)
                 .filter((k) => r.counts[k])
                 .map((k) => (
-                  <button key={k} type="button" className={`chip ${active === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
+                  <button key={k} type="button" className={`chip ${active === k ? 'on' : ''}`} aria-pressed={active === k} onClick={() => setFilter(k)}>
                     {STATUS[k].label} · {r.counts[k]}
                   </button>
                 ))}

@@ -609,3 +609,23 @@
     width: 100%;
   }
 }
+
+/* Narrow phones: grid columns may shrink below a table's width; wide tables scroll
+   inside themselves instead of the whole page scrolling sideways. */
+@media (max-width: 980px) {
+  .p-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .fam.partner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .p-main {
+    min-width: 0;
+  }
+  .p-table {
+    display: block;
+    overflow-x: auto;
+  }
+}

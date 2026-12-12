@@ -184,6 +184,7 @@ export async function speak(text, code, { rate = 0.85, signal, mode = 'auto' } =
   if (!text) return false;
   const bcp47 = LANGS[code]?.bcp47 || code;
   const voices = await getVoices();
+  if (signal?.aborted) return false; // cancelled meanwhile: don't cut off whatever plays now
   const voice = pickVoice(voices, bcp47);
   stopSpeaking();
   const gen = generation;

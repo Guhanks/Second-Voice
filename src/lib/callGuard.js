@@ -86,6 +86,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
   const mic = await open({ signal: until, onLevel: io.level });
   if (mic.status !== 'ok') {
     if (signal.aborted) return;
+    if (until.aborted) return io.home(); // Stop pressed while the mic permission was being asked
     update({ phase: 'nomic' });
     await io.say(t(lang, 'guardNoMic'), lang);
     io.show({ finished: true });

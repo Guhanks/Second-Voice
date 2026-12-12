@@ -18,7 +18,7 @@ voices are the next test. "Be careful" counts as protecting the elder: they are 
 | Passed as expected | 36 of 36 |
 | Time to verdict | 4.6 s median, 11.1 s at the 90th percentile (includes network) |
 | Tokens per check | 1550 in, 149 out (incl. thinking) |
-| **Cost per check** | **₹0.139** at the paid price from 1 Jan 2027 (free tier today) |
+| **Cost per check** | **₹0.310** on gemini-3.6-flash at the paid price from 1 Jan 2027 (free tier today) |
 
 <details><summary>Every case</summary>
 
@@ -81,7 +81,7 @@ voices are the next test. "Be careful" counts as protecting the elder: they are 
 | Passed as expected | 12 of 12 |
 | Time to verdict | 4.0 s median, 8.7 s at the 90th percentile (includes network) |
 | Tokens per check | 2164 in, 202 out (incl. thinking) |
-| **Cost per check** | **₹0.104** at the paid price from 1 Jan 2027 (free tier today) |
+| **Cost per check** | **₹0.428** on gemini-3.6-flash at the paid price from 1 Jan 2027 (free tier today) |
 
 <details><summary>Every case</summary>
 
@@ -106,3 +106,7 @@ voices are the next test. "Be careful" counts as protecting the elder: they are 
 
 Tokens come from Gemini's own `usageMetadata` for each call. Prices: Google's published paid tier per 1M tokens
 (gemini-3.6-flash: $1.50 input / $7.50 output from 1 Jan 2027; $0.75 / $3.75 until then), at ₹90 per US$.
+Every check is priced as if gemini-3.6-flash answered it, as on a paid key: on the free tier busy models hand over to
+cheaper ones, and pricing those would understate the cost. Audio input is priced at the text rate here; if Google
+charges more for audio, the voice figure is higher. A slow answer can also start a second, hedged request.
+(Re-priced on 11 Dec from this run's own token counts; the 8 Dec file had averaged in the cheaper fallback model.)

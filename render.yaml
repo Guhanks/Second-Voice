@@ -22,3 +22,18 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         value: https://github.com/Guhanks/Second-Voice
+      # Key for the Scam Number Network's number hashes. Kept outside the database, so a
+      # copy of the database alone can't be used to work out the numbers.
+      - key: NUMBER_SECRET
+        generateValue: true
+      # Rate limits for the finale: judges share the venue's Wi-Fi IP, and requests that
+      # come through the Vercel site all arrive from Vercel. Gemini's own quota is the
+      # real ceiling, so these are generous (server/limits.js has the defaults).
+      - key: RATE_SIGNUP_PER_MIN
+        value: "60"
+      - key: RATE_AI_PER_MIN
+        value: "120"
+      - key: AI_AT_ONCE_PER_IP
+        value: "20"
+      - key: AI_DAILY_PER_IP
+        value: "0"

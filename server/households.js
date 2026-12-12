@@ -28,6 +28,9 @@ export function memberByToken(token) {
   return getDb().prepare('SELECT * FROM members WHERE token_hash = ?').get(hashToken(token)) || null;
 }
 
+/** Is this phone still paired (not removed by the family, household not deleted)? */
+export const devicePaired = (id) => !!getDb().prepare('SELECT 1 FROM devices WHERE id = ?').get(id);
+
 export function deviceByToken(token) {
   if (!token) return null;
   const d = getDb().prepare('SELECT * FROM devices WHERE token_hash = ?').get(hashToken(token));
@@ -37,8 +40,15 @@ export function deviceByToken(token) {
 
 // ---------- Household and members ---------------------------------------------
 
-/** The family member who sets it up creates the household. */
-export function createHousehold(body) {
+// "demo" marks made-up data (left out of every real count, purged after 30 days):
+// only the demo builders may set it, never a sign-up request.
+const relationOf = (body, internal) => {
+  const r = str(body?.relation, 30);
+  return r.toLowerCase() === 'demo' && !internal ? '' : r;
+};
+
+/** The family member who sets it up creates the household. `internal`: the demo builders. */
+export function createHousehold(body, { internal = false } = {}) {
   const elderName = str(body?.elderName, 60);
   const memberName = str(body?.memberName, 60);
   const elderLang = isLang(body?.elderLang) ? body.elderLang : 'en';
@@ -53,7 +63,7 @@ export function createHousehold(body) {
   db.prepare(
     'INSERT INTO households (id, created_at, elder_name, elder_lang, elder_phone, org_id, org_share) VALUES (?, ?, ?, ?, ?, ?, ?)',
   ).run(householdId, now(), elderName, elderLang, str(body?.elderPhone, 20), org?.id ?? null, org && body?.orgShare !== false ? 1 : 0);
-  const memberId = insertMember(householdId, memberName, str(body?.relation, 30), str(body?.phone, 20), token);
+  const memberId = insertMember(householdId, memberName, relationOf(body, internal), str(body?.phone, 20), token);
   return { householdId, memberId, token };
 }
 
@@ -166,7 +176,7 @@ export function joinInvite(body) {
   if (!name) throw new HttpError(400, 'name_required');
   getDb().prepare('DELETE FROM codes WHERE code = ?').run(c.code);
   const token = newToken();
-  const memberId = insertMember(c.household_id, name, str(body?.relation, 30), str(body?.phone, 20), token);
+  const memberId = insertMember(c.household_id, name, relationOf(body, false), str(body?.phone, 20), token);
   return { householdId: c.household_id, memberId, token };
 }
 
@@ -185,6 +195,7 @@ export function deleteHousehold(member, body) {
 
 export function removeDevice(member, deviceId) {
   getDb().prepare('DELETE FROM devices WHERE id = ? AND household_id = ?').run(str(deviceId, 40), member.household_id);
+  publish('device', member.household_id, 'removed', {}); // the removed phone hears "deleted" (router.js)
   return { ok: true };
 }
 
@@ -210,7 +221,19 @@ export function deviceProfile(device) {
     guardSpeaks: h.guard_speaks !== 0, // Call Guard tells a scam caller off (family's choice)
     partner: partnerBadge(device.household_id),
     warning: latestWarning(h.org_id), // a partner's spoken warning the phone may not have heard yet
+    latestReply: latestReply(device.household_id), // a family reply the phone may have missed while offline
   };
+}
+
+/** The family's newest reply (last 2 hours): spoken on the phone if it missed it live. */
+function latestReply(householdId, t = now()) {
+  const r = getDb()
+    .prepare(
+      `SELECT r.id, r.text, r.created_at, m.name FROM replies r LEFT JOIN members m ON m.id = r.member_id
+        WHERE r.household_id = ? AND r.created_at > ? ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1`,
+    )
+    .get(householdId, t - 2 * 3600000);
+  return r ? { id: r.id, text: r.text, by: r.name || 'Family', createdAt: r.created_at } : null;
 }
 
 /** "Protected by <partner>": name and kind only (and, for the family, their share choice). */

@@ -114,7 +114,7 @@ try {
     await E.js(`document.querySelector('.fm-text')?.textContent?.slice(0, 80)`),
   );
   await E.shot('elder-warning');
-  check('family is told the warning was sent', await F.until(`document.body.textContent.includes('sent a spoken warning')`, 10000));
+  check('family is told the warning was sent', await F.until(`document.body.textContent.includes('A warning from Demo Co-operative Bank')`, 10000));
 
   const errs = [...(await P.errors()), ...(await F.errors()), ...(await E.errors())];
   check('no JavaScript errors', errs.length === 0, errs.join(' | '));

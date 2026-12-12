@@ -23,7 +23,7 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
       </header>
 
       <section className="card reply-card">
-        <p className="reply" aria-live="assertive">
+        <p className="reply" aria-live="polite">
           {verdict.spoken_reply}
         </p>
       </section>
@@ -31,7 +31,7 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
       {ui.caption && !ui.waitingReply && (
         <section className="card ask-card">
           <p className="caption question">{ui.caption}</p>
-          {asking && <YesNo lang={lang} onAnswer={onAnswer} />}
+          {asking && <YesNo lang={lang} onAnswer={onAnswer} tapOnly={asking === 'tap'} />}
         </section>
       )}
 

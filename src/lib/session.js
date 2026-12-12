@@ -278,7 +278,10 @@ export async function afterVerdict(io, { settings, verdict, transcript, lang, de
   const hasVoice = io.hasTrustedVoice ? await io.hasTrustedVoice() : !!(await loadVoice());
   // Skipped when the family already answered live: their fresh voice beats the recording.
   if (!heardFamily && verdict.risk === 'scam' && settings.contactName?.trim() && hasVoice) {
-    const answer = await askYesNo(io, lang, t(lang, 'askVoice', { name: settings.contactName.trim() }));
+    // After Call Guard the call may still be on speaker: a tap, not the open mic.
+    const answer = await askYesNo(io, lang, t(lang, 'askVoice', { name: settings.contactName.trim() }), {
+      buttonsOnly: verdict.live === true,
+    });
     if (answer === 'yes' && !signal.aborted) {
       io.show({ playingVoice: true });
       await (io.playTrustedVoice ? io.playTrustedVoice(signal) : playVoice(signal));
@@ -328,8 +331,9 @@ async function askYesNo(io, lang, question, { buttonsOnly = false } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (io.signal.aborted) return null;
     io.show({ caption: question, interim: '' });
-    const button = io.waitButton();
-    await io.say(question, lang);
+    const button = io.waitButton({ tapOnly: buttonsOnly });
+    // With the mic off, say so: "Shall I tell Priya? Tap Yes or No."
+    await io.say(buttonsOnly ? `${question} ${t(lang, 'tapYesNo')}` : question, lang);
     if (io.signal.aborted) return null;
 
     const ctl = new AbortController();
@@ -352,7 +356,7 @@ async function askYesNo(io, lang, question, { buttonsOnly = false } = {}) {
           if (NO_MIC.has(r.status)) return never; // no mic: wait for a button press
           return parseYesNo(r.transcript);
         });
-    const timeout = sleep(25000, ctl.signal).then(() => null);
+    const timeout = sleep(buttonsOnly ? 40000 : 25000, ctl.signal).then(() => null);
 
     const answer = await Promise.race([button, voice, timeout]);
     ctl.abort(); // stops the mic and the timeout

@@ -90,8 +90,9 @@ export default function FamilyApp() {
       // The partner (bank, care home) warned every enrolled elder about a rising scam.
       warning: (w) =>
         setToast({
-          kind: 'suspicious',
-          text: `${w.from} sent a spoken warning about “${SCAM_TYPE_LABEL[w.scamType] || 'scam'}” calls to your parent’s phone.`,
+          kind: 'info',
+          title: `A warning from ${w.from}`,
+          text: `They told your parent’s phone, out loud, about “${SCAM_TYPE_LABEL[w.scamType] || 'scam'}” calls going around.`,
           to: '/family',
         }),
     });
@@ -102,9 +103,36 @@ export default function FamilyApp() {
     };
   }, [token, refresh]);
 
+  // News (not an alert) goes away by itself.
+  useEffect(() => {
+    if (toast?.kind !== 'info') return undefined;
+    const id = setTimeout(() => setToast(null), 9000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
   const signedIn = (t) => {
     setFamilyToken(t);
     setToken(t);
+  };
+  // A number shared into the app before signing in waits through setup, then opens.
+  useEffect(() => {
+    if ((!token || onboarding) && path.startsWith('/family/flag') && window.location.search) {
+      try {
+        sessionStorage.setItem('sv.pendingFlag', window.location.search);
+      } catch {
+        /* private mode */
+      }
+    }
+  }, [path, token, onboarding]);
+  const afterSignIn = () => {
+    let pending = null;
+    try {
+      pending = sessionStorage.getItem('sv.pendingFlag');
+      sessionStorage.removeItem('sv.pendingFlag');
+    } catch {
+      /* private mode */
+    }
+    nav(pending ? `/family/flag${pending}` : '/family');
   };
   // Sign out (or leave the demo): notifications for this family stop on this phone too.
   const leave = async () => {
@@ -124,7 +152,7 @@ export default function FamilyApp() {
           onJoined={(t) => {
             signedIn(t);
             setOnboarding(false); // invited members skip the parent setup
-            nav('/family');
+            afterSignIn();
           }}
         />
       </div>
@@ -138,7 +166,7 @@ export default function FamilyApp() {
           onSignedIn={signedIn}
           onDone={() => {
             setOnboarding(false);
-            nav('/family');
+            afterSignIn();
           }}
           health={health}
         />
@@ -248,7 +276,7 @@ export default function FamilyApp() {
           >
             <Icon name={toast.kind === 'scam' ? 'stop' : 'alert'} size={30} />
             <span className="grow">
-              <strong>{state.household.elderName} needs a look</strong>
+              <strong>{toast.title || `${state.household.elderName} needs a look`}</strong>
               {toast.text}
             </span>
           </button>

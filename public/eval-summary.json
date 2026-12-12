@@ -10,7 +10,7 @@
   "falseAlarms": 0,
   "languages": 13,
   "medianSeconds": 4.6,
-  "rupeesPerCheck": 0.139
+  "rupeesPerCheck": 0.31
  },
  "audio": {
   "cases": 12,
@@ -22,6 +22,6 @@
   "falseAlarms": 0,
   "languages": 5,
   "medianSeconds": 4,
-  "rupeesPerCheck": 0.104
+  "rupeesPerCheck": 0.428
  }
 }

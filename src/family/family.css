@@ -4,7 +4,7 @@
   --f-card: #ffffff;
   --f-ink: #14213d;
   --f-ink-2: #4a5568;
-  --f-muted: #6b7486;
+  --f-muted: #5f6878; /* 5:1 on the page background (was 4.2:1) */
   --f-line: #e6e1d4;
   --f-amber: #f5a300;
   --f-amber-soft: #fff4d6;

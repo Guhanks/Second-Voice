@@ -30,6 +30,9 @@ function key() {
  */
 export function normaliseNumber(input) {
   let d = String(input || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2); // 0091 98123 45678 (international prefix)
+  if (d.length === 13 && d.startsWith('910')) d = d.slice(3); // +91 (0) 98123 45678
+  else if (d.length >= 11 && d.startsWith('0') && isTollFree(d.slice(1))) d = d.slice(1); // 01800 425 3800
   if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
   else if (d.length === 13 && d.startsWith('091')) d = d.slice(3);
   else if (d.length === 13 && d.startsWith('91') && isTollFree(d.slice(2))) d = d.slice(2); // +91 1800 123 4567

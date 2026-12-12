@@ -3,7 +3,7 @@
 //  - notificationclick: opens the alert in the Family app
 //  - offline: pages open without internet after one visit (network first,
 //    falling back to the cached copy); API calls are never cached.
-const CACHE = 'sv-v3'; // bump to drop every older copy
+const CACHE = 'sv-v4'; // bump to drop every older copy
 const SHELL = ['/app', '/family', '/'];
 
 self.addEventListener('install', (e) => {
@@ -29,8 +29,11 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(e.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          // Only clean addresses: a ?text= (shared SMS) or ?code= (invite) stays out of the cache.
+          if (res.ok && !url.search) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(e.request, copy));
+          }
           return res;
         })
         .catch(async () => {

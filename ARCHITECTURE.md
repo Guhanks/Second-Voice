@@ -39,7 +39,7 @@ Plus a landing page (`/`) and a public impact page (`/impact`) with anonymous to
  └───────────────────────────────┬──────────────────────────────────────────┘
                                  ▼
           SQLite (node:sqlite, built into Node), data/second-voice.db
-          everything personal is deleted after 30 days (purgeOld, every 6 h)
+          alerts, replies, check-ins and check events are deleted after 30 days (purgeOld, every 6 h)
 ```
 
 **No runtime services besides Gemini.** The only npm package the server needs is `web-push`. Push notifications
@@ -124,7 +124,7 @@ Enforced in code (`server/partners.js` selects only counts and status fields) an
 | Data | SQLite file | Managed Postgres in India, partitioned by partner; a read replica for partner analytics |
 | Live updates | In-memory channels | Redis pub/sub so any server can reach any phone; push and missed-check-in jobs move to a queue |
 | Family voice | SQLite blob | Object storage with 30-day lifecycle rules |
-| AI | Gemini API key | Gemini on **Vertex AI, Mumbai region**: data stays in India (DPDP Act), paid tier (prompts not used for training), model fallback and response caching |
+| AI | Gemini API key | Gemini on **Vertex AI, Mumbai region**: data stays in India (our choice, for trust), paid tier (prompts not used for training), model fallback and response caching |
 | Partners | One token per admin | Company sign-in (SSO), roles, audit log, data processing agreement |
 | Phones | Installable web app | Play Store wrapper (TWA) with Android `CallScreeningService`, checking the Scam Number Network before the phone rings. Feature phones: an open-source telephony bridge (Asterisk or LiveKit SIP, no licence fees) on a number a partner already owns (a bank's or helpline's SIP trunk). The software is free; the phone line itself always comes from a licensed carrier |
 | Safety | Prompt + code floors | The same, plus a red-team set that runs on every prompt change |
@@ -161,7 +161,7 @@ Plus `DELETE /api/family/household` (family: delete everything). Tokens are acce
 header, never in a URL.
 
 Rate limits per caller IP (`server/limits.js`, in memory; Redis at scale): AI routes 30/min, 300/day and 6 at once
-(30 at once in total); sign-ups 10/min; alerts and check reports 20/min; everything else 240/min. Behind a proxy the
+(30 at once in total); sign-ups 10/min; alerts and check reports 20/min; other POSTs 240/min (GETs are not limited). All can be raised by env (render.yaml does, for the finale). Behind a proxy the
 caller's IP is the entry the proxy appended to `X-Forwarded-For` (`TRUST_PROXY` hops from the right), so a forged
 header can't dodge the limits. The public impact numbers count only checks from phones paired with a real family.
 
@@ -171,7 +171,7 @@ header can't dodge the limits. The public impact numbers count only checks from 
 |---|---|
 | `npm test` | Over 200 checks, no keys or network: audio, speech detection, consent parsing, safety floors, households, pairing, alerts, check-ins, partner privacy, Call Guard flow (fake mic and AI), Scam Number Network, demo data |
 | `npm run make-calls`, `npm run guard-check` | Two-voice synthetic phone calls (`eval/calls.json`) played through Call Guard with the phone's timing; writes `eval/GUARD.md` |
-| `npm run eval [-- --audio]` | 42 call descriptions in 13 languages and recorded voice clips through real Gemini; writes `eval/RESULTS.md` |
+| `npm run eval [-- --audio]` | A set of 42 call descriptions in 13 languages and recorded voice clips through real Gemini; writes `eval/RESULTS.md` |
 | `node scripts/e2e/partner.mjs` | Three screens in Chrome: partner, family, elder (real voice clip, real Gemini) |
 | `node scripts/e2e/family.mjs` | Family and elder phone, onboarding to check-in |
 | `node scripts/e2e/guard.mjs` | Call Guard in Chrome: a Hindi scam call plays into the mic; red screen, warning, consent, live family alert |

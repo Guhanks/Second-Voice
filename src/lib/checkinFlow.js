@@ -70,12 +70,14 @@ export async function runCheckin(io, { lang, name }) {
     ? { mood: heard.mood, needsHelp: heard.needs_help === true, note: heard.note, language: isLang(heard.language) ? heard.language : lang }
     : { ...TAPPED[choice], language: lang };
   let sent = false;
+  io.show({ mode: 'checking', caption: t(lang, 'checking') }); // sending: not the live mic
   try {
     await deviceApi.checkin(body);
     sent = true;
   } catch {
     sent = false;
   }
+  if (signal.aborted) return 'cancelled';
   io.show({ mode: 'listen', caption: '' });
   const replyLang = heard && isLang(heard.language) ? heard.language : lang;
   const reply = !sent

@@ -8,10 +8,11 @@ and who can see it. It describes the code in this repository.
 1. **Phone calls are never recorded.** Second Voice hears what the elder says *to it* after pressing the button. With
    **Call Guard**, it also hears a call on speaker, but only after the elder taps "Listen to my call", only while that
    screen is open (with a visible timer and a Stop button), and for at most 3 minutes. The last 20 seconds are sent to be
-   checked and then dropped; nothing is saved, and the family gets a one-line summary, never the words of the call.
+   checked and then dropped; no audio is saved, and the family gets a one-line summary, never the words of the call.
 2. **The elder's words reach their family only after they say "yes".** "Shall I tell Priya?" comes first, every time.
-3. **Partners (banks, care homes) never see words.** They see counts and the *type* of scam, and, only if the
-   family agrees, whether the elder checked in today.
+3. **Partners (banks, care homes) never see words.** They see counts, the *type* of scam and an anonymous feed of
+   checks (time, verdict, type, language; no names), and, only if the family agrees, the elder's name with whether
+   they checked in today.
 
 ## What is stored, and for how long
 
@@ -64,8 +65,10 @@ The partner rule is enforced in the server (`server/partners.js` reads only coun
 
 When a family enrolls through a partner's link, they see who is offering Second Voice and a checkbox, on by default:
 *"Let <partner> see <parent>'s safety status: whether they checked in today and if they need help. Never what was said on
-a call."* They can turn it off at any time in Settings. Families who don't share are still protected and appear in the
-partner's totals only as numbers.
+a call."* They can turn it off at any time in Settings. Families who don't share are still protected and appear to the
+partner only in totals and in the anonymous feed of checks (time, verdict, scam type, language: no name).
+Partners can also send a spoken warning about a rising scam type to every enrolled elder's phone; they choose only the
+scam type, the words are fixed text in the elder's language, and partners learn nothing back.
 
 ## Call Guard: what the caller hears
 
@@ -78,7 +81,7 @@ caller. Families can turn this sentence off in Settings → Call Guard.
 
 A family can flag the number that called their parent. Every family and partner who checks that number then sees
 "reported by N families". Only a keyed hash of the number is stored (so the table can't be reversed by hashing every
-10-digit number), plus a masked form for display. Each family counts once per number. Demo data never mixes with real
+10-digit number: the key, `NUMBER_SECRET`, is kept outside the database on Render), plus a masked form for display. Each family counts once per number. Demo data never mixes with real
 reports: demo numbers start with 5 (no Indian mobile does) and are visible only inside demos.
 
 ## Google Gemini

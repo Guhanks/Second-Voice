@@ -19,7 +19,7 @@ export default function Enroll({ org }) {
     QRCode.toDataURL(url, { width: 520, margin: 1, color: { dark: '#14213d', light: '#ffffff' } }).then(setQr, () => setQr(''));
   }, [url]);
 
-  const message = `${org?.name || 'We'} now offer Second Voice, free: your parent can ask out loud "is this call a scam?" in their own language, and you get an alert if something is wrong. Set it up in 2 minutes: ${url}`;
+  const message = `${org?.name ? `${org.name} now offers` : 'We now offer'} Second Voice, free: your parent can ask out loud "is this call a scam?" in their own language, and you get an alert if something is wrong. Set it up in 2 minutes: ${url}`;
 
   return (
     <>

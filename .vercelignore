@@ -3,3 +3,9 @@
 /api
 # Real people's voice recordings: never committed, shipped or deployed
 eval/real-audio
+# Never uploaded by a Vercel CLI deploy (it does not read .gitignore)
+.env
+.env.*
+!.env.example
+data
+eval/audio

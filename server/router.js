@@ -25,6 +25,7 @@ import {
   deleteHousehold,
   deleteVoice,
   deviceByToken,
+  devicePaired,
   deviceProfile,
   familyState,
   getAlert,
@@ -87,7 +88,9 @@ export function health() {
 // ---------- Alert: the elder said "yes, tell my family" -----------------------
 
 async function sendAlert({ device, body }) {
-  const verdict = body?.verdict || {};
+  const verdict = body?.verdict && typeof body.verdict === 'object' ? body.verdict : {};
+  // Only strings reach the alert text, whatever a hand-made request sends.
+  const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
   const results = { stored: false, push: 0, live: 0, telegram: false };
   let alertRec = null;
   if (device) {
@@ -113,24 +116,24 @@ async function sendAlert({ device, body }) {
   if (process.env.TELEGRAM_BOT_TOKEN && (body?.chatId || process.env.TELEGRAM_CHAT_ID)) {
     const t = await telegramAlert({
       chatId: body?.chatId,
-      elderName: body?.elderName || (device ? deviceProfile(device).elderName : ''),
-      risk: verdict.risk,
-      scamType: verdict.scam_type,
-      reason: verdict.reason,
-      summary: verdict.summary,
-      transcript: body?.transcript,
+      elderName: s(body?.elderName, 60) || (device ? deviceProfile(device).elderName : ''),
+      risk: s(verdict.risk, 20),
+      scamType: s(verdict.scam_type, 40),
+      reason: s(verdict.reason, 300),
+      summary: s(verdict.summary, 500),
+      transcript: s(body?.transcript, 600),
       timestamp: new Date().toISOString(),
     });
     results.telegram = t.status === 200;
   }
   const delivered = results.push > 0 || results.live > 0 || results.telegram;
   const text = buildAlertText({
-    elderName: body?.elderName || (device ? deviceProfile(device).elderName : ''),
-    risk: verdict.risk,
-    scamType: verdict.scam_type,
-    reason: verdict.reason,
-    summary: verdict.summary,
-    transcript: body?.transcript,
+    elderName: s(body?.elderName, 60) || (device ? deviceProfile(device).elderName : ''),
+    risk: s(verdict.risk, 20),
+    scamType: s(verdict.scam_type, 40),
+    reason: s(verdict.reason, 300),
+    summary: s(verdict.summary, 500),
+    transcript: s(body?.transcript, 600),
   });
   if (!device && !results.telegram) return { status: 503, body: { error: 'not_configured', text } };
   // Stored, but no family phone is reachable right now: say so honestly.
@@ -214,7 +217,22 @@ const routes = [
   R('GET', '/api/device/voice', ({ device }) => getVoice(device.household_id), { auth: 'device' }),
   R('POST', '/api/device/check', ({ device, body }) => recordCheck(device, body), { auth: 'device?', limit: 'report' }),
   R('POST', '/api/device/checkin', ({ device, body }) => recordCheckin(device, body), { auth: 'device' }),
-  R('GET', '/api/device/events', ({ device }) => sse('device', device.household_id, { ok: true }), { auth: 'device' }),
+  R('GET', '/api/device/events', ({ device }) => ({
+    sse: (send) => {
+      send('hello', { ok: true });
+      let gone = false;
+      // Live events go to the household's phones. One the family removed (lost or
+      // stolen) is told once and gets nothing more, even while its app stays open.
+      return listenTo('device', device.household_id, (event, data) => {
+        if (gone) return;
+        if (!devicePaired(device.id)) {
+          gone = true;
+          return send('deleted', {});
+        }
+        send(event, data);
+      });
+    },
+  }), { auth: 'device' }),
   // For a future Android CallScreeningService: is this incoming number reported?
   R('GET', '/api/device/numbers/check', ({ device, query }) => checkNumber(query.get('n'), deviceViewer(device)), { auth: 'device' }),
 

@@ -74,9 +74,10 @@ export default function Radar({ tick, org }) {
                         {sent[x.type]?.elders != null && (
                           <p className="p-sent" role="status">
                             <Icon name="check" size={16} /> Spoken warning sent to {sent[x.type].elders}{' '}
-                            {sent[x.type].elders === 1 ? 'elder' : 'elders'}, each in their own language
-                            {sent[x.type].live ? ` · ${sent[x.type].live} heard it just now` : ''}. Phones that are off hear it
-                            when next opened.
+                            {sent[x.type].elders === 1 ? 'elder' : 'elders'} ({sent[x.type].phones}{' '}
+                            {sent[x.type].phones === 1 ? 'phone' : 'phones'} connected), each in their own language
+                            {sent[x.type].live ? ` · ${sent[x.type].live} heard it just now` : ''}. A phone that is off hears it
+                            when next opened, within 48 hours.
                           </p>
                         )}
                         {sent[x.type]?.error && (
@@ -227,7 +228,7 @@ function NumberNetwork({ tick }) {
           <p className="muted small" style={{ marginTop: 0 }}>
             A customer calls about a suspicious number: check it against every family’s reports.
           </p>
-          <CheckNumber check={partnerApi.checkNumber} />
+          <CheckNumber check={partnerApi.checkNumber} who="one of your elders" />
         </div>
       </div>
     </section>

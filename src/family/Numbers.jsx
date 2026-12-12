@@ -26,7 +26,8 @@ const CONFIRMED_AT = 3;
  * or ''. Used when a number is shared into the app from SMS or WhatsApp.
  */
 export function findNumber(text) {
-  const m = String(text || '').match(/(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\d)/);
+  // (?<!\d): never the tail of a longer number ("1800 123 4567", a UPI reference).
+  const m = String(text || '').match(/(?<![\d+])(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?![\s-]?\d)/);
   return m ? m[0].replace(/[\s-]/g, '') : '';
 }
 
@@ -91,7 +92,7 @@ export function ReportNumber({ scamType, elderName, initial = '' }) {
 }
 
 /** `check`: the API call to use (the Partner console passes its own). */
-export function CheckNumber({ check = familyApi.checkNumber } = {}) {
+export function CheckNumber({ check = familyApi.checkNumber, who = 'your parent' } = {}) {
   const [number, setNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -143,8 +144,8 @@ export function CheckNumber({ check = familyApi.checkNumber } = {}) {
           </span>
           <span>
             {result.confirmed
-              ? 'Don’t call it back. If it calls your parent, they should hang up.'
-              : `One report is a warning, not proof. Don’t call it back or share anything until you’re sure; it shows as confirmed once ${CONFIRMED_AT} families report it.`}
+              ? `Don’t call it back. If it calls ${who}, they should hang up.`
+              : `${result.families === 1 ? 'One report is' : 'A few reports are'} a warning, not proof. Don’t call it back or share anything until you’re sure; it shows as confirmed once ${CONFIRMED_AT} families report it.`}
           </span>
         </div>
       )}

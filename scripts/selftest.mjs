@@ -48,7 +48,10 @@ for (const [said, want] of [
   ['yes', 'yes'], ['ஆமா', 'yes'], ['இல்லை', 'no'], ["don't tell her", 'no'], ['हाँ जी', 'yes'], ['नहीं', 'no'],
   ['হয়', 'yes'], ['নহয়', 'no'], ['ok sari', 'yes'], ['ہاں', 'yes'], ['ਹਾਂਜੀ', 'yes'], ['ନା', 'no'], ['hmm what', null],
   // consent safety: ordinary speech that merely contains a yes word is NOT a yes
-  ['क्या हो गया?', null], ['जी?', null], ['okay wait', 'no'], ['बताओ मत', 'no'], ['tell her', 'yes'],
+  ['क्या हो गया?', null], ['जी?', null], ['okay wait', null], ['बताओ मत', 'no'], ['tell her', 'yes'],
+  // a pleading yes ends with a softening "na" (Hindi, Marathi, Urdu, Hinglish); yes-then-no is asked again
+  ['हाँ, बता दो ना', 'yes'], ['हो, सांगा ना', 'yes'], ['haan bata do na', 'yes'], ['ہاں، بتا دیں نا', 'yes'], ['जी हाँ', 'yes'],
+  ['हाँ, मत बताओ', null], ['হ্যাঁ, বলবেন না', null], ['मत बताओ ना', 'no'],
   ['हो', 'yes'], ['हाँ जी बता दीजिए', 'yes'], ['ஓகே', 'yes'], ['नो', 'no'],
 ]) check(`yes/no "${said}"`, parseYesNo(said), want);
 
@@ -508,6 +511,57 @@ check('replies is GET only', (await routeApi('POST', '/api/replies', {})).status
 check('unknown api route', (await routeApi('GET', '/api/nope')).status, 404);
 Object.assign(process.env, saved);
 
+// ---- Backend fixes of 11 Dec ----
+{
+  const { resetLimitsForTests } = await import('../server/limits.js');
+  const { normaliseNumber } = await import('../server/numbers.js');
+  resetLimitsForTests();
+  const ip = '198.51.100.70';
+  const fam = (await api('POST', '/api/family/household', { ip, body: { elderName: 'Nani', memberName: 'Isha', relation: 'demo' } })).body.token;
+  check('a sign-up cannot mark itself as demo', (await api('GET', '/api/family/state', { token: fam })).body.me.demo, false);
+
+  // A phone the family removes is told at once, and hears nothing more.
+  const pc = (await api('POST', '/api/family/pair-code', { token: fam })).body.code;
+  const paired = (await api('POST', '/api/device/pair', { ip, body: { code: pc } })).body;
+  const heard = [];
+  const stream = await api('GET', '/api/device/events', { token: paired.token });
+  const stop = stream.sse((event) => heard.push(event));
+  await api('POST', '/api/family/reply', { token: fam, ip, body: { text: 'Calling you now' } });
+  await api('DELETE', `/api/family/devices/${paired.deviceId}`, { token: fam, ip });
+  await api('POST', '/api/family/reply', { token: fam, ip, body: { text: 'PIN is 4321' } });
+  stop();
+  check('a removed phone is told, then hears nothing more', heard.join(','), 'hello,reply,deleted');
+
+  // A reply sent while the phone was offline is in its profile (2 hours), for it to speak.
+  const p2 = (await api('POST', '/api/family/pair-code', { token: fam })).body.code;
+  const phone2 = (await api('POST', '/api/device/pair', { ip, body: { code: p2 } })).body.token;
+  await api('POST', '/api/family/reply', { token: fam, ip, body: { text: 'Hang up, I am coming' } });
+  const prof2 = (await api('GET', '/api/device/profile', { token: phone2 })).body;
+  check("a missed family reply is in the phone's profile", `${prof2.latestReply?.text} / ${prof2.latestReply?.by}`, 'Hang up, I am coming / Isha');
+  (await import('../server/db.js')).getDb().prepare("UPDATE replies SET created_at = created_at - 3 * 3600000 WHERE household_id IN (SELECT household_id FROM members WHERE name = 'Isha')").run();
+  check('...but not once it is over 2 hours old', (await api('GET', '/api/device/profile', { token: phone2 })).body.latestReply, null);
+
+  const demoOrg = (await api('POST', '/api/partner/demo', { ip })).body.token;
+  const demoCode = (await api('GET', '/api/partner/enroll', { token: demoOrg })).body.code;
+  check("a demo partner's link says it is a demo", (await api('GET', `/api/partner/code/${demoCode}`)).body.demo, true);
+
+  check('a hand-made alert with odd types is not a crash', (await api('POST', '/api/alert', { ip, body: { verdict: { risk: 'scam', scam_type: 7 }, elderName: 5 } })).status, 503);
+
+  check(
+    'more number formats are recognised',
+    ['0091 98123 45678', '+91 (0) 98123 45678', '01800 425 3800'].map(normaliseNumber).join(' '),
+    '9812345678 9812345678 18004253800',
+  );
+
+  // Limits can be raised for a venue where everyone shares one IP.
+  process.env.RATE_SIGNUP_PER_MIN = '2';
+  const codes = [];
+  for (let i = 0; i < 3; i++) codes.push((await api('POST', '/api/family/demo', { ip: '198.51.100.71' })).status);
+  check('the sign-up limit follows RATE_SIGNUP_PER_MIN', codes.join(','), '201,201,429');
+  delete process.env.RATE_SIGNUP_PER_MIN;
+  resetLimitsForTests();
+}
+
 // ---- A partner warns every enrolled elder about a rising scam ----
 {
   const { resetLimitsForTests } = await import('../server/limits.js');
@@ -577,6 +631,13 @@ Object.assign(process.env, saved);
   globalThis.fetch = fake({ 'gemini-3.6-flash': [700, answer], 'gemini-3.8-flash': [50, answer] });
   out = await ask(0);
   check('hedging off: waits for the first model', out.body.model, 'gemini-3.6-flash');
+  resetModelHealth();
+
+  // The hedge is refused (safety filter): the first model, still answering, must win.
+  const refused = { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'SAFETY' }] }) };
+  globalThis.fetch = fake({ 'gemini-3.6-flash': [900, answer], 'gemini-3.8-flash': [50, refused] });
+  out = await ask(300);
+  check("a refused hedge doesn't cancel the model still answering", `${out.status} ${out.body.model}`, '200 gemini-3.6-flash');
 
   globalThis.fetch = fake({ 'gemini-3.6-flash': [9000, answer], 'gemini-3.8-flash': [9000, answer], 'gemini-3.5-flash-lite': [9000, answer] });
   t0 = Date.now();

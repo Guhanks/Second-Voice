@@ -82,10 +82,11 @@ export function newEnrollCode(admin) {
 /** Public: what a family sees before enrolling ("Protected by <name>"). */
 export function describeCode(code) {
   const o = getDb()
-    .prepare('SELECT o.name, o.kind FROM org_codes c JOIN orgs o ON o.id = c.org_id WHERE c.code = ? AND c.expires_at > ?')
+    .prepare('SELECT o.name, o.kind, o.demo FROM org_codes c JOIN orgs o ON o.id = c.org_id WHERE c.code = ? AND c.expires_at > ?')
     .get(str(code, 12).toUpperCase(), now());
   if (!o) throw new HttpError(404, 'partner_code_invalid');
-  return { name: o.name, kind: o.kind };
+  // demo: a made-up partner. A family that joins it is part of the demo (deleted after 30 days).
+  return { name: o.name, kind: o.kind, demo: o.demo === 1 };
 }
 
 // ---------- What the console shows --------------------------------------------------
@@ -311,7 +312,7 @@ export function report(admin, t = now()) {
     liveCatches: o.liveCatches,
     numbersReported: o.numbersReported,
     warningsSent: o.warningsSent,
-    topTypes: r.types.slice(0, 6).map((x) => ({ type: x.type, total: x.total, rising: x.rising })),
+    topTypes: r.types.filter((x) => x.type !== 'unclear').slice(0, 6).map((x) => ({ type: x.type, total: x.total, rising: x.rising })),
     languages: r.languages,
   };
 }
@@ -322,7 +323,7 @@ const WARN_GAP_MS = 6 * 3600000; // one warning per scam type every 6 hours (dem
 
 /**
  * A scam is rising: speak a warning on every enrolled elder's phone, in their own
- * language. The partner picks only the scam type; the words are fixed, reviewed
+ * language. The partner picks only the scam type; the words are fixed, pre-written
  * text on the phone (src/lib/i18n.js, warn_*), so nobody can make an elder's phone
  * say anything else. Phones that are offline hear it when next opened (48 hours).
  */

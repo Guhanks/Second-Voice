@@ -218,7 +218,7 @@ export default function Landing() {
               <b>Warn every elder, out loud</b>
               <p>
                 One tap and every enrolled elder’s phone speaks a warning about the rising scam, in their own language. Fixed,
-                reviewed words: nobody can make an elder’s phone say anything else.
+                pre-written words: nobody can make an elder’s phone say anything else.
               </p>
             </div>
             <div className="lp-feature">
@@ -259,7 +259,7 @@ export default function Landing() {
             </div>
             <div>
               <b>₹0</b>
-              <span>to run the prototype: free AI tier, free notifications, open source · <a href="/impact">live impact numbers</a></span>
+              <span>to run the prototype: free AI tier, free notifications · <a href="/impact">live impact numbers</a></span>
             </div>
           </div>
         </div>
@@ -268,7 +268,7 @@ export default function Landing() {
       <div className="lp-wrap">
         <footer className="lp-foot">
           Second Voice · privacy first: calls are never recorded, a parent’s words reach family only after they say yes,
-          and everything is deleted after 30 days. ·{' '}
+          and alerts and check-ins are deleted after 30 days. ·{' '}
           <a href="https://github.com/Guhanks/Second-Voice" target="_blank" rel="noreferrer">
             Source on GitHub
           </a>

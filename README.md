@@ -39,6 +39,8 @@ Without Docker: `npm install && npm run build && npm start`, or `npm run dev` fo
 - **`/partner` → "See a demo partner"**: a made-up co-operative bank with 40 elders and a month of activity.
 - **`/family` → "See a demo family"**: Appa, a fresh scam alert in his own Tamil words, a week of check-ins.
 - **`/app?demo=1`**: tap the big button; a canned Tamil call runs through the whole flow.
+- **`/app?presenter=1`** (once, on the stage phone): holding the big button for 1.5 s runs a canned scam call, a
+  backup if the room is too loud. Off on every other phone; `?presenter=0` turns it off again.
 - **Call Guard**: on the elder app tap **"Listen to my call"** and play `eval/calls/call-hi-kyc-otp.wav` from a laptop next to the phone (a fake "SBI" caller asking for an OTP).
 - **Number check** in any demo: `+91 55500 12345` shows "reported by 9 families" (a demo-only number; real Indian mobiles never start with 5).
 
@@ -85,7 +87,7 @@ rotate it (Google AI Studio → API keys; Telegram: @BotFather → `/revoke`).
 
 ```bash
 npm test                          # 200+ checks, no keys or network
-npm run eval                      # 42 call descriptions in 13 languages through real Gemini → eval/RESULTS.md
+npm run eval                      # a set of 42 call descriptions in 13 languages through real Gemini → eval/RESULTS.md
 npm run eval -- --audio           # + recorded voice clips (clean and noisy) through /api/listen
 node scripts/e2e/partner.mjs      # three screens in Chrome: partner, family, elder (real voice clip)
 node scripts/e2e/family.mjs       # family + elder phone: onboarding, pairing, alert, reply, check-in
@@ -108,7 +110,7 @@ The browser tests need Chrome and the app running (`npm run build && node --env-
 |---|---|
 | Unclear audio or garbled speech | Gemini rates `clarity: unclear`; that counts as a failure, never a guess. First: "please tell me once more" |
 | Second failure | Three yes/no questions: money? police or official? keep it secret? Three yeses give a **scam** verdict |
-| No key, quota used up, Gemini down, or no network | Browser speech recognition, then the offline keyword check (all 13 scripts): a cautious warning, never an error screen |
+| No key, quota used up, Gemini down, or no network | Browser speech recognition, then the offline keyword check (all 11 scripts of the 13 languages): a cautious warning, never an error screen |
 | Gemini says "safe" but the caller claimed to be a bank, police or government | Raised to "be careful" in code: hang up and call the number printed on your card |
 | Genuine-sounding call | "Be careful", never "scam" |
 | No family phone reachable | The alert is stored and the elder is told honestly to call from another phone |
@@ -122,8 +124,10 @@ The browser tests need Chrome and the app running (`npm run build && node --env-
 seconds (4 s for Call Guard, 3.5 s for a yes/no, 5 s otherwise), the next model is asked **in parallel** and the first
 good answer wins ("hedged requests"). A model that was overloaded, timed out or was overtaken sits out for 90 s, so
 the next request goes straight to the model that is answering today. On a congested day (10 Dec) this took Call Guard
-checks from 8–12 s to 2–3.5 s. It can't help once **every** model's free quota is used up: for the stage, a paid key
-removes that limit (₹0.10–0.14 per check, see `eval/RESULTS.md`).
+checks from 8–12 s to 2–3.5 s in our `npm run guard-check` runs. It can't help once **every** model's free quota is used up: for the stage, a paid key
+removes that limit: about ₹0.31 per text check and ₹0.43 per voice check on 3.6 Flash (`eval/RESULTS.md`). A
+full 3-minute Call Guard session is up to ~20 checks, so a few rupees: route Call Guard to Flash-Lite (about a
+quarter of the price) before charging ₹10 per elder per month at scale.
 
 ## Known limits
 
@@ -131,7 +135,9 @@ removes that limit (₹0.10–0.14 per check, see `eval/RESULTS.md`).
   microphone during a call. It works when the call is on speaker on another phone or a landline in the same room, and
   the app says honestly when the phone blocks it. A native Android app (roadmap) can do more.
 - **Not yet tested with real elderly speakers.** Accuracy numbers come from call descriptions we wrote and Gemini-voiced clips (some with background noise). That's the next step.
-- **Translations** were written for this prototype; native speakers should review `src/lib/i18n.js` and `eval/suite.json`.
+- **Translations** were written for this prototype; native speakers should review them. `npm run i18n-review -- ta`
+  (or any language code) prints every line the elder hears, English beside the translation, numbered, ready to paste
+  into WhatsApp for a native speaker to correct.
 - **Free tier:** Gemini's free tier has daily limits and may use prompts to improve Google's products. Real users need the paid tier (see the cost per check in `eval/RESULTS.md`).
 - **iPhone push** works only after "Add to Home Screen" (iOS 16.4+).
 - This is a web app that installs to the home screen, not a store app.
