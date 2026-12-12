@@ -515,6 +515,56 @@ check('alert without token', (await alert({ risk: 'scam' })).body.error, 'not_co
 check('tts without key', (await tts({ text: 'hello', lang: 'en' })).body.error, 'not_configured');
 check('listen without key', (await listen({ audio: Buffer.from(encodeWav(new Float32Array(16000))), params: {} })).body.error, 'not_configured');
 check('tts empty text', (await tts({})).status, 400);
+check('tts style is a fixed name, never free text', (await tts({ text: 'hi', style: 'shout angrily' })).body.error, 'bad_style');
+check('...the story voice is one of them', (await tts({ text: 'hi', style: 'story' })).body.error, 'not_configured');
+{
+  // Sarvam first for the languages it has; Gemini TTS when it fails or lacks the language.
+  const keepFetch = globalThis.fetch;
+  const seen = [];
+  let sarvamOk = true;
+  globalThis.fetch = async (url, init) => {
+    seen.push(String(url));
+    if (String(url).includes('sarvam')) {
+      const b = JSON.parse(init.body);
+      seen.push(`${b.language_code}/${b.pace}/${init.headers['api-subscription-key']}`);
+      if (!sarvamOk) return new Response('{"error":{"code":"insufficient_quota_error"}}', { status: 402 });
+      return Response.json({ request_id: 'r', audios: [Buffer.from('RIFF-test-audio').toString('base64')] });
+    }
+    return new Response('{}', { status: 500 });
+  };
+  process.env.SARVAM_API_KEY = 'sk-test';
+  let out = await tts({ text: 'kahani', lang: 'or', style: 'story' });
+  check('sarvam voices Odia (as od-IN) at the story pace', `${out.status} ${out.audio} ${seen[1]}`, '200 RIFF-test-audio od-IN/0.95/sk-test');
+  seen.length = 0;
+  out = await tts({ text: 'kahani', lang: 'ur' });
+  check("...Urdu isn't sent to Sarvam", seen.some((u) => u.includes('sarvam')), false);
+  sarvamOk = false;
+  seen.length = 0;
+  out = await tts({ text: 'kahani', lang: 'hi' });
+  check('...credits used up: Gemini TTS is asked instead', `${seen[0].includes('sarvam')} ${out.body.error}`, 'true not_configured');
+  delete process.env.SARVAM_API_KEY;
+  globalThis.fetch = keepFetch;
+}
+{
+  const { pickTheme, isStory, THEMES, paragraphText, storyLines } = await import('../server/stories.js');
+  const told = THEMES.map((th) => th.id).filter((id) => id !== 'fake_kyc');
+  check('stories: the scam not yet told comes next', pickTheme(told).id, 'fake_kyc');
+  check('...every scam in turn when all were told once', pickTheme([...told, 'fake_kyc'], () => 0).id, THEMES[0].id);
+  const n = (text) => ({ lines: [{ who: 'narrator', text }] });
+  const ok = { title: 'Kamala and the parcel call', paragraphs: [n('a'), n('b'), n('c')], tip: 'Call your son first.' };
+  check('a story with three paragraphs is fine', isStory(ok), true);
+  check("...a paragraph too long to show and voice isn't", isStory({ ...ok, paragraphs: [n('a'), n('b'), n('x'.repeat(600))] }), false);
+  check('...nor one with no tip', isStory({ ...ok, tip: undefined }), false);
+  check('...nor one with a speaker we have no voice for', isStory({ ...ok, paragraphs: [n('a'), n('b'), { lines: [{ who: 'elder', text: 'hi' }] }] }), false);
+  const lines = [
+    { who: 'narrator', text: 'The phone rang. <short pause> It was not her son.' },
+    { who: 'caller', text: 'Madam, this is Mumbai police. <breath> Do not cut the call.' },
+  ];
+  check("on screen: no voice cues, the caller's words in quotes", paragraphText(lines), 'The phone rang. It was not her son. "Madam, this is Mumbai police. Do not cut the call."');
+  const voiced = storyLines({ paragraphs: [lines, [lines[0]]], tip: 'Hang up.' });
+  check('the voice gets a pause between paragraphs, then the tip', voiced.map((l) => l.who[0]).join(''), 'ncnnn');
+  check('...and the tip comes last', voiced.at(-1).text, '<long pause> Hang up.');
+}
 check('transcribe without key', (await transcribe({ audio: 'AAAA', mime: 'audio/webm' })).body.error, 'not_configured');
 check('transcribe empty', (await transcribe({})).status, 400);
 check('transcribe bad mime', (await transcribe({ audio: 'AAAA', mime: 'text/html' })).body.error, 'bad_mime');

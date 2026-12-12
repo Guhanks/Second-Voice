@@ -49,7 +49,7 @@ import { notify, subscribe, unsubscribe, vapidKeys } from './push.js';
 import { listenTo, publish } from './live.js';
 import { checkNumber, deviceViewer, familyViewer, partnerViewer, reportNumber, topNumbers } from './numbers.js';
 import { notifyMissedCheckins, recordCheckin } from './checkin.js';
-import { nextStory } from './stories.js';
+import { nextStory, storyAudio } from './stories.js';
 import { createDemoHousehold } from './demo.js';
 import { createDemoOrg } from './partnerDemo.js';
 import {
@@ -190,6 +190,7 @@ const routes = [
   R('POST', '/api/alert', sendAlert, { auth: 'device?', limit: 'report' }),
   R('GET', '/api/impact', () => impactStats()),
   R('GET', '/api/stories/next', ({ query }) => nextStory({ lang: query.get('lang'), after: query.get('after') }), { limit: 'ai' }),
+  R('GET', '/api/stories/audio', ({ query }) => storyAudio({ id: query.get('id') }), { limit: 'ai' }),
   R('GET', '/api/push/key', () => ({ publicKey: vapidKeys().publicKey })),
 
   // Family app

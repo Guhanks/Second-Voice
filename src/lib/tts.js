@@ -39,8 +39,11 @@ function pickVoice(voices, bcp47) {
   const exact = voices.filter((v) => norm(v.lang) === want);
   const sameLang = voices.filter((v) => norm(v.lang).split('-')[0] === base);
   const pool = exact.length ? exact : sameLang;
-  // Network voices (e.g. "Google தமிழ்") are usually far clearer than local ones.
-  return pool.find((v) => !v.localService) || pool[0] || null;
+  // Best first: neural voices ("Microsoft Swara Online (Natural)" in Edge), then
+  // Google's ("Google हिन्दी" in Chrome), then any network voice, then whatever is installed.
+  const score = (v) =>
+    (/natural|neural/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+  return pool.reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
 }
 
 export async function hasVoiceFor(code) {
@@ -50,18 +53,20 @@ export async function hasVoiceFor(code) {
 
 // ---------- Natural voice from the server -------------------------------------
 
-const cloudCache = new Map(); // "lang|text" -> Promise<objectURL | null>
+const cloudCache = new Map(); // "lang|style|text" -> Promise<objectURL | null>
 let currentAudio = null;
 
-function fetchCloud(text, code) {
-  const key = `${code}|${text}`;
+// style: 'calm' (verdicts, questions) or 'story' (Story time). timeoutMs: how long
+// to wait for the natural voice before using the phone voice instead.
+function fetchCloud(text, code, { style = 'calm', timeoutMs = 9000 } = {}) {
+  const key = `${code}|${style}|${text}`;
   if (!cloudCache.has(key)) {
     const p = fetch('/api/tts', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, lang: code }),
+      body: JSON.stringify({ text, lang: code, ...(style !== 'calm' && { style }) }),
       // Don't leave the elder in silence: after 9 s give up and use the phone voice.
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(timeoutMs),
     })
       .then((r) => (r.ok ? r.blob() : null))
       .then((b) => (b && b.size > 100 ? URL.createObjectURL(b) : null))
@@ -75,8 +80,8 @@ function fetchCloud(text, code) {
   return cloudCache.get(key);
 }
 
-async function playCloud(text, code, signal, gen) {
-  const url = await fetchCloud(text, code);
+async function playCloud(text, code, signal, gen, voice) {
+  const url = await fetchCloud(text, code, voice);
   if (!url || signal?.aborted || gen !== generation) return false;
   const audio = new Audio(url);
   currentAudio = audio;
@@ -106,9 +111,9 @@ async function playCloud(text, code, signal, gen) {
 }
 
 /** Start fetching a phrase we are about to say, so it plays without a gap. */
-export async function prefetchSpeech(text, code, mode = 'auto') {
+export async function prefetchSpeech(text, code, mode = 'auto', voice = {}) {
   if (!text) return;
-  if (mode === 'cloud' || !(await hasVoiceFor(code))) fetchCloud(text, code);
+  if (mode === 'cloud' || !(await hasVoiceFor(code))) await fetchCloud(text, code, voice);
 }
 
 /** Forget cached audio (it can contain the verdict); called when a session ends. */
@@ -180,7 +185,7 @@ export function stopSpeaking() {
  * Speak text in a language code from LANGS. Resolves true if audio actually
  * played (it will not before the first user gesture on most browsers).
  */
-export async function speak(text, code, { rate = 0.85, signal, mode = 'auto' } = {}) {
+export async function speak(text, code, { rate = 0.85, signal, mode = 'auto', style, timeoutMs } = {}) {
   if (!text) return false;
   const bcp47 = LANGS[code]?.bcp47 || code;
   const voices = await getVoices();
@@ -192,7 +197,7 @@ export async function speak(text, code, { rate = 0.85, signal, mode = 'auto' } =
   let cloudTried = false;
   if (mode === 'cloud' || !voice) {
     cloudTried = true;
-    if (await playCloud(text, code, signal, gen)) return true;
+    if (await playCloud(text, code, signal, gen, { style, timeoutMs })) return true;
     if (signal?.aborted || gen !== generation) return false;
   }
   if (!synth) return false;

@@ -104,10 +104,17 @@ CREATE TABLE IF NOT EXISTS stories (
   id TEXT PRIMARY KEY,
   lang TEXT NOT NULL,
   title TEXT NOT NULL,
-  body TEXT NOT NULL,          -- JSON: { paragraphs: [], tip }
+  body TEXT NOT NULL,          -- JSON: { kind, scam_type, paragraphs: [], tip, lines: { paragraphs: [[{who, text}]], tip } }
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stories_by_lang ON stories (lang);
+-- Each story voiced once (a WAV of a few MB), then replayed from here.
+CREATE TABLE IF NOT EXISTS story_audio (
+  id TEXT PRIMARY KEY,         -- the story's id
+  audio BLOB NOT NULL,
+  type TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 -- Partners (banks, insurers, care homes, NGOs, resident associations) enroll many
 -- elders. They see totals and trends; never what was said on a call.
 CREATE TABLE IF NOT EXISTS orgs (
