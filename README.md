@@ -65,6 +65,8 @@ Copy `.env.example` to `.env`:
 | `GEMINI_API_KEY` | Hearing the elder and judging the call (server-side only). Free key from [Google AI Studio](https://aistudio.google.com/apikey) | Browser speech recognition + offline keyword check give a cautious warning |
 | `GEMINI_MODEL` | A model to try first | `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` |
 | `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | The natural voice when a phone has none for the language | `gemini-3.8-flash-lite-tts`, voice `Sulafat` |
+| `GEMINI_STORY_TTS_MODEL` / `GEMINI_STORY_VOICE` / `GEMINI_CALLER_VOICE` | Story time: each story voiced once as a radio play (storyteller + scam caller) and kept | `gemini-3.8-flash-tts`, `Sulafat`, `Orus` |
+| `SARVAM_API_KEY` / `SARVAM_MODEL` / `SARVAM_SPEAKER` | Optional. Sarvam Bulbul voices the 11 Indian languages it supports (not Assamese or Urdu), including Story time; Gemini TTS answers if it fails | off; `bulbul:v3`, Sarvam's default speaker |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Pin the push-notification keys (needed on hosts whose disk resets) | Generated on first start and stored in the database |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Optional extra alert channel. The bot only writes to chats listed here or in `TELEGRAM_ALLOWED_CHAT_IDS`; reading replies back needs `TELEGRAM_REPLIES=on` (single-family installs only) | Not used; the Family app's push alerts are the main channel |
 | `TRUST_PROXY` | How many proxies sit in front (Render, a tunnel), to find the caller's IP for rate limits | 1 if the direct peer has a private address, else 0 |
@@ -154,6 +156,8 @@ quarter of the price) before charging ₹10 per elder per month at scale.
 ## Project layout
 
 ```
+ai/            how the AI is controlled: prompts/ (plain-text prompts), guardrails.js (safety rules
+               in code), models.js, voices.js, scams.js. See ai/README.md
 server/        index.js (server), router.js (all API routes), gemini.js, listen.js, analyze.js, prompt.js,
                households.js, checkin.js, partners.js, partnerDemo.js, demo.js, push.js, live.js, report.js,
                stories.js, tts.js, db.js (SQLite schema and retention)

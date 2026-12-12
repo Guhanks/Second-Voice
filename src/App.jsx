@@ -27,6 +27,7 @@ import { releaseMic } from './lib/recorder.js';
 import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode, unpair } from './lib/deviceApi.js';
 import { store, telHref } from './lib/http.js';
 import { registerSW, setManifest } from './lib/pwa.js';
+import InstallPrompt from './screens/InstallPrompt.jsx';
 
 const setLevel = (v) => document.documentElement.style.setProperty('--level', v.toFixed(3));
 
@@ -514,23 +515,41 @@ export default function App() {
     [settings, goHome, profile, health],
   );
 
+  const checkinJob = async (io) => {
+    const outcome = await runCheckin(io, { lang: settings.lang, name: settings.contactName || '' });
+    if (io.signal.aborted) return;
+    if (outcome !== 'cancelled') loadProfile().then((p) => p && setProfile(p));
+    // They spoke of a strange call: check it now, on their own words.
+    if (outcome?.scam) return runSession(io, { settings, heard: outcome.scam });
+    goHome();
+  };
+
+  // Voice shortcuts: after one tap on the big button the elder can also just say
+  // "tell me a story", "call my son", "listen to my call" or "I want to check in".
+  const callFamily = telHref(settings.phone);
+  const routes = ['story', 'listen_call', 'checkin', ...(callFamily ? ['call_family'] : [])];
+  const followRoute = (io, route) => {
+    if (route === 'listen_call') return runCallGuard(io, { settings });
+    if (route === 'checkin') return checkinJob(io);
+    stopSpeaking();
+    if (route === 'story') return setScreen('story');
+    if (route === 'call_family') {
+      goHome();
+      window.location.href = callFamily; // opens the dialer with the family's number
+    }
+  };
+
   const startCheck = (demo) =>
     run(async (io) => {
       const demoCase = demo || DEMO_PARAM ? await loadDemoCase(demoIndex.current++, DEMO_PARAM === 'live') : null;
-      await runSession(io, { settings, demoCase });
+      const out = await runSession(io, { settings, demoCase, routes });
+      if (out?.route && !io.signal.aborted) await followRoute(io, out.route);
     });
 
   // "Listen to my call": only on the elder's tap, only while the screen is open.
   const startGuard = () => run((io) => runCallGuard(io, { settings }));
 
-  const startCheckin = () =>
-    run(async (io) => {
-      const outcome = await runCheckin(io, { lang: settings.lang, name: settings.contactName || '' });
-      if (!io.signal.aborted) {
-        if (outcome === 'done') loadProfile().then((p) => p && setProfile(p));
-        goHome();
-      }
-    });
+  const startCheckin = () => run(checkinJob);
 
   const onAnswer = useCallback((answer) => {
     const resolve = answerRef.current;
@@ -700,6 +719,7 @@ export default function App() {
         <main className="screen pair">
           <div className="paired-check">✓</div>
           <h1 className="pair-title">{t(profile.elderLang, 'protectedBy', { name: profile.family?.[0]?.name || '' })}</h1>
+          <InstallPrompt elderName={profile.elderName} />
           <button
             type="button"
             className="done-btn ready"

@@ -10,17 +10,39 @@ import { parseYesNo } from '../src/lib/yesno.js';
 import { AUDIO_ADDENDUM, CALLGUARD_PROMPT, CHECKIN_PROMPT, SYSTEM_PROMPT, YESNO_PROMPT } from './prompt.js';
 import { fail, generateJson } from './gemini.js';
 import { VERDICT_PROPS, finishVerdict, isVerdict } from './analyze.js';
+import { AUTHORITY, KEYWORD_FLOOR_SCORE, keywordCheck } from '../ai/guardrails.js';
+
+/**
+ * A shortcut ("tell me a story", "call my son") is taken only when nothing in what was
+ * said could be a scam. Any doubt and it is a scam check, whatever the model said.
+ */
+export function routeIntent(v) {
+  const t = String(v.transcript || '');
+  const command = INTENTS.includes(v.intent) && v.intent !== 'check';
+  const calm =
+    v.clarity === 'clear' &&
+    v.risk === 'safe' &&
+    (!v.scam_type || v.scam_type === 'none') &&
+    t.length <= 160 && // a request is short; a story about a call is not
+    !AUTHORITY.test(t) &&
+    keywordCheck(t).score === 0; // not one high-risk word (police, OTP, money, parcel…)
+  return command && calm ? v.intent : 'check';
+}
 
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // ~2 min of 16 kHz mono 16-bit
 const MIN_AUDIO_BYTES = 44 + 3200; // header + 0.1 s
 
-const LISTEN_KEYS = ['transcript', 'language', 'clarity', ...Object.keys(VERDICT_PROPS)];
+const LISTEN_KEYS = ['transcript', 'language', 'clarity', 'intent', ...Object.keys(VERDICT_PROPS)];
+// Voice shortcuts the elder can ask for instead of a check, in the same answer (no
+// second AI call, so a real scam check is never slowed down). See routeIntent().
+export const INTENTS = ['check', 'story', 'call_family', 'listen_call', 'checkin'];
 const LISTEN_SCHEMA = {
   type: 'OBJECT',
   properties: {
     transcript: { type: 'STRING' },
     language: { type: 'STRING', enum: LANG_CODES },
     clarity: { type: 'STRING', enum: ['clear', 'unclear'] },
+    intent: { type: 'STRING', enum: INTENTS },
     ...VERDICT_PROPS,
   },
   required: LISTEN_KEYS,
@@ -38,7 +60,7 @@ const YESNO_SCHEMA = {
   propertyOrdering: ['answer', 'transcript', 'language'],
 };
 
-const CHECKIN_KEYS = ['transcript', 'language', 'clarity', 'mood', 'needs_help', 'note', 'spoken_reply'];
+const CHECKIN_KEYS = ['transcript', 'language', 'clarity', 'mood', 'needs_help', 'scam_worry', 'note', 'spoken_reply'];
 const CHECKIN_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -47,6 +69,7 @@ const CHECKIN_SCHEMA = {
     clarity: { type: 'STRING', enum: ['clear', 'unclear'] },
     mood: { type: 'STRING', enum: ['well', 'okay', 'unwell', 'unclear'] },
     needs_help: { type: 'BOOLEAN' },
+    scam_worry: { type: 'BOOLEAN' }, // they spoke of a call or message that may be a scam
     note: { type: 'STRING' },
     spoken_reply: { type: 'STRING' },
   },
@@ -136,6 +159,8 @@ export async function listen({ audio, params, viewer = {} } = {}) {
     if (!isLang(v.language)) v.language = hint || 'en';
     if (v.clarity !== 'clear') v.mood = 'unclear';
     v.needs_help = v.needs_help === true;
+    // High-risk words (OTP, arrest, AnyDesk…) always count, whatever the model says.
+    v.scam_worry = v.clarity === 'clear' && (v.scam_worry === true || keywordCheck(v.transcript || '').score >= KEYWORD_FLOOR_SCORE);
     return { status: 200, body: v };
   }
 
@@ -159,6 +184,7 @@ export async function listen({ audio, params, viewer = {} } = {}) {
   if (!isLang(v.language)) v.language = hint || 'en';
   if (!isLang(v.reply_language)) v.reply_language = v.language;
   if (!v.transcript.trim()) v.clarity = 'unclear';
+  v.intent = routeIntent(v);
   return { status: 200, body: finishVerdict(v, v.transcript, { engine: 'audio', viewer, clear: v.clarity === 'clear' }) };
 }
 

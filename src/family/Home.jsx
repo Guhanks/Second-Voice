@@ -7,6 +7,21 @@ import QuickReplies from './QuickReplies.jsx';
 import PushSetup from './PushSetup.jsx';
 import { CheckNumber } from './Numbers.jsx';
 
+// IST calendar day, e.g. "2026-12-13": check-ins are counted per Indian day.
+const istDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+/** The last 7 days, oldest first: { key, letter, mood, today }. */
+function weekStrip(checkins) {
+  const byDay = new Map();
+  for (const c of checkins) if (!byDay.has(istDay(c.createdAt))) byDay.set(istDay(c.createdAt), c.mood); // newest first
+  return Array.from({ length: 7 }, (_, i) => {
+    const t = Date.now() - (6 - i) * 86400000;
+    const key = istDay(t);
+    const letter = new Date(t).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'narrow' });
+    return { key, letter, mood: byDay.get(key), today: i === 6 };
+  });
+}
+
 function greeting() {
   const h = Number(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }));
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -19,13 +34,17 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
   // The phone most recently in use (an old, re-paired phone mustn't show as "inactive").
   const phone = [...state.devices].sort((a, b) => b.lastSeen - a.lastSeen)[0];
   const online = phone && Date.now() - phone.lastSeen < 10 * 60000;
-  const newAlert = state.alerts.find((a) => a.status === 'new');
+  // A new alert, or one where money may be at risk that nobody has sorted out yet
+  // (it stays on top even after it was opened once).
+  const newAlert = state.alerts.find((a) => a.status === 'new') || state.alerts.find((a) => a.moneyAtRisk && a.status !== 'resolved');
   const today = state.checkedInToday ? state.checkins[0] : null;
   const weekAgo = Date.now() - 7 * 86400000;
   const checkinsWeek = state.checkins.filter((c) => c.createdAt > weekAgo).length;
   // Every scam the phone caught this week, including ones the elder chose not to share.
   const scamsWeek = Math.max(state.week.byRisk?.scam || 0, state.alerts.filter((a) => a.createdAt > weekAgo && a.risk === 'scam').length);
   const call = telHref(h.elderPhone);
+  const days = weekStrip(state.checkins);
+  const daysIn = days.filter((d) => d.mood).length;
 
   const activity = [
     ...state.alerts.map((a) => ({ kind: 'alert', t: a.createdAt, a })),
@@ -47,6 +66,15 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
 
   return (
     <div className="f-page">
+      <header className="f-bar">
+        <span className="f-brand">
+          <Icon name="shield" size={20} /> Second Voice
+        </span>
+        <span className={`f-pill ${offline ? 'off' : ''}`}>
+          <span className={`status-dot ${offline || !online ? 'off' : ''}`} />
+          {offline ? 'Offline' : online ? `${h.elderName} · online` : h.elderName}
+        </span>
+      </header>
       <div className="f-top">
         <div className="grow">
           <h1>
@@ -109,37 +137,39 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
         </button>
       )}
 
-      <div className="card-f">
+      <section className="card-f protect-hero" aria-label={`${h.elderName}'s protection`}>
         <div className="elder-hero">
           <div className="avatar" aria-hidden="true">
             {h.elderName.slice(0, 1).toUpperCase()}
           </div>
           <div className="grow">
-            <h2 style={{ margin: 0 }}>{h.elderName}</h2>
-            <div className="small">
-              {phone ? (
-                <>
-                  <span className={`status-dot ${online ? '' : 'off'}`} />
-                  Protected · phone active {timeAgo(phone.lastSeen)}
-                </>
-              ) : (
-                <>
-                  <span className="status-dot off" />
-                  Phone not connected yet
-                </>
-              )}
-            </div>
-            <div className="muted small">Speaks {h.elderLangName}</div>
+            <h2>{h.elderName}</h2>
+            {phone ? (
+              <span className="hero-pill on">
+                <span className="status-dot" /> Protected
+              </span>
+            ) : (
+              <span className="hero-pill">
+                <span className="status-dot off" /> Not connected yet
+              </span>
+            )}
           </div>
+        </div>
+        <div className="hero-tags">
+          <span>Speaks {h.elderLangName}</span>
+          {phone && <span>Phone active {timeAgo(phone.lastSeen)}</span>}
+          <button type="button" onClick={() => nav('/family/settings#voice')}>
+            <Icon name="mic" size={14} /> {state.voice ? 'Your voice message is ready' : 'Add your voice'}
+          </button>
         </div>
         {!phone && (
           <button type="button" className="btn amber block" style={{ marginTop: 14 }} onClick={() => nav('/family/connect')}>
             <Icon name="qr" /> Connect {h.elderName}’s phone
           </button>
         )}
-      </div>
+      </section>
 
-      <div className="card-f">
+      <div className={`card-f checkin-card ${today ? (today.needsHelp ? 'help' : 'done') : 'waiting'}`}>
         <div className="row between">
           <h2 style={{ margin: 0 }}>Today’s check-in</h2>
           {h.checkinBy && <span className="muted small">expected by {h.checkinBy}</span>}
@@ -160,10 +190,21 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
             {h.checkinBy ? `If there’s none by ${h.checkinBy}, you’ll be notified.` : 'Reminders are off.'}
           </p>
         )}
+        <div className="week-strip" role="img" aria-label={`Checked in on ${daysIn} of the last 7 days`}>
+          {days.map((d) => (
+            <span key={d.key} className={`day ${d.mood ? `in ${MOOD[d.mood]?.cls || ''}` : d.today ? 'today' : ''}`}>
+              <i>{d.mood ? <Icon name="check" size={14} /> : null}</i>
+              {d.letter}
+            </span>
+          ))}
+        </div>
+        <p className="muted small week-note">
+          {daysIn} of the last 7 days
+        </p>
       </div>
 
       <div className="actions">
-        <a className="action primary" href={call || undefined} aria-disabled={!call} onClick={(e) => !call && (e.preventDefault(), nav('/family/settings'))}>
+        <a className="action primary" href={call || undefined} onClick={(e) => !call && (e.preventDefault(), nav('/family/settings'))}>
           <Icon name="phone" /> {call ? `Call ${h.elderName}` : `Add ${h.elderName}’s number`}
         </a>
         <button type="button" className="action" onClick={() => setSheet('message')} disabled={!phone}>
@@ -186,15 +227,24 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
 
       <p className="section-title">This week</p>
       <div className="stats">
-        <div className="stat">
+        <div className="stat ink">
+          <span className="stat-icon">
+            <Icon name="shield" size={18} />
+          </span>
           <b>{state.week.checks}</b>
           <span>calls checked</span>
         </div>
-        <div className="stat">
-          <b style={{ color: scamsWeek ? 'var(--f-scam)' : undefined }}>{scamsWeek}</b>
+        <div className={`stat ${scamsWeek ? 'scam' : 'calm'}`}>
+          <span className="stat-icon">
+            <Icon name="stop" size={18} />
+          </span>
+          <b>{scamsWeek}</b>
           <span>scams flagged</span>
         </div>
-        <div className="stat">
+        <div className="stat safe">
+          <span className="stat-icon">
+            <Icon name="heart" size={18} />
+          </span>
           <b>{checkinsWeek}</b>
           <span>check-ins</span>
         </div>

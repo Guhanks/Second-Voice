@@ -5,6 +5,7 @@
 // handles Tamil-English / Hindi-English mixing, and reports what was spoken.
 import { LANG_CODES, LANGS, isLang } from '../src/lib/languages.js';
 import { models, ENDPOINT, SAFETY } from './gemini.js';
+import { PROMPTS, fill } from '../ai/prompts.js';
 
 // About 60 s of Opus audio at 24 kbps is ~180 KB, ~240 KB as base64. 2 MB leaves room
 // for browsers that record at a higher bitrate.
@@ -14,13 +15,8 @@ const FIRST_MODEL_TIMEOUT_MS = 12000;
 const LATER_MODEL_TIMEOUT_MS = 7000;
 const RETRYABLE = new Set(['upstream_unreachable', 'rate_limited', 'overloaded', 'upstream_error', 'not_found', 'bad_output']);
 
-const PROMPT = `You transcribe short voice notes from elderly people in India describing a phone call they just received.
-
-Write down exactly what the speaker says, word for word, in the language they speak. Do not translate, summarise, correct or add anything.
-- Write each language in its own native script: Tamil in Tamil script, Hindi in Devanagari, Telugu in Telugu script, and so on. Never romanise an Indian language.
-- People mix English words into Indian languages (bank, OTP, police, account, parcel, KYC). Keep such words as spoken; write them in Latin letters.
-- "language" is the main language of the speech, one of: ${LANG_CODES.map((c) => `${c} (${LANGS[c].name})`).join(', ')}.
-- If there is no clear speech (silence, noise, a TV in the background), return an empty transcript.`;
+// The prompt is ai/prompts/transcribe.md.
+const PROMPT = fill(PROMPTS.transcribe, { languages: LANG_CODES.map((c) => `${c} (${LANGS[c].name})`).join(', ') });
 
 const SCHEMA = {
   type: 'OBJECT',

@@ -199,7 +199,7 @@ export default function FamilyApp() {
   // key: a different alert gets a fresh page, never the previous alert's complaint or replies.
   if (alertMatch) screen = <AlertDetail key={alertMatch[1]} id={alertMatch[1]} state={state} nav={nav} refresh={refresh} health={health} />;
   else if (path.startsWith('/family/alerts')) screen = <AlertsList state={state} nav={nav} />;
-  else if (path.startsWith('/family/library')) screen = <Library />;
+  else if (path.startsWith('/family/library')) screen = <Library state={state} />;
   else if (path.startsWith('/family/flag')) {
     // Shared into the app (Android share sheet) from an SMS, WhatsApp or the call log.
     const q = new URLSearchParams(window.location.search);

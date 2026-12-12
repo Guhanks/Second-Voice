@@ -1,14 +1,63 @@
 // Alerts inbox and alert detail.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LANGS } from '../lib/languages.js';
 import { telHref } from '../lib/http.js';
 import { familyApi } from '../lib/familyApi.js';
 import { Empty, Icon, RISK, RiskBadge, clock, timeAgo } from './ui.jsx';
 import QuickReplies from './QuickReplies.jsx';
 import { ReportNumber } from './Numbers.jsx';
+import { SCAMS } from '../lib/scams.js';
+import { speak, stopSpeaking } from '../lib/tts.js';
+
+/** The alert read aloud, for a family member who can't look at the screen. */
+function ListenButton({ alert, elderName }) {
+  const [on, setOn] = useState(false);
+  const run = useRef(null);
+  useEffect(() => () => (run.current?.abort(), stopSpeaking()), []);
+
+  async function listen() {
+    if (on) {
+      run.current?.abort();
+      stopSpeaking();
+      return setOn(false);
+    }
+    const ctl = new AbortController();
+    run.current = ctl;
+    setOn(true);
+    const what = alert.risk === 'scam' ? 'got a scam call' : alert.risk === 'suspicious' ? 'got a suspicious call' : 'checked a call';
+    const intro = [
+      alert.moneyAtRisk ? `Urgent. Money may be at risk. Call ${elderName} now.` : '',
+      `${elderName} ${what}, ${timeAgo(alert.createdAt)}.`,
+      alert.summary || '',
+      alert.reason && alert.reason !== alert.summary ? alert.reason : '',
+      alert.transcript ? `In ${elderName}'s own words:` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    await speak(intro, 'en', { signal: ctl.signal });
+    // Then the parent's own words, in their language.
+    if (!ctl.signal.aborted && alert.transcript) await speak(alert.transcript, LANGS[alert.language] ? alert.language : 'en', { signal: ctl.signal });
+    if (run.current === ctl) setOn(false);
+  }
+
+  return (
+    <button type="button" className="listen-btn" onClick={listen} aria-pressed={on}>
+      <Icon name={on ? 'x' : 'play'} size={18} /> {on ? 'Stop' : 'Listen'}
+    </button>
+  );
+}
+
+const SCAM_TITLE = Object.fromEntries(SCAMS.map((s) => [s.id, s.title.replace(/"/g, '')]));
+const FILTERS = [
+  ['all', 'All', () => true],
+  ['open', 'Needs action', (a) => a.status !== 'resolved'],
+  ['done', 'Sorted out', (a) => a.status === 'resolved'],
+];
 
 export function AlertsList({ state, nav }) {
   const { alerts, household: h } = state;
+  const [filter, setFilter] = useState('all');
+  const shown = alerts.filter(FILTERS.find(([k]) => k === filter)[2]);
   return (
     <div className="f-page">
       <div className="f-top">
@@ -17,13 +66,26 @@ export function AlertsList({ state, nav }) {
           <p className="sub">Sent only when {h.elderName} says “yes, tell my family”</p>
         </div>
       </div>
+      {alerts.length > 0 && (
+        <div className="filter-chips" role="group" aria-label="Show">
+          {FILTERS.map(([k, label, test]) => (
+            <button key={k} type="button" className={filter === k ? 'on' : ''} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label} <span>{alerts.filter(test).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="card-f" style={{ paddingTop: 4, paddingBottom: 4 }}>
         {alerts.length === 0 ? (
           <Empty icon="shield" title="No alerts">
             When {h.elderName} checks a suspicious call and agrees to tell you, it shows up here and on your phone.
           </Empty>
+        ) : shown.length === 0 ? (
+          <Empty icon="check" title={filter === 'open' ? 'Nothing needs you right now' : 'Nothing sorted out yet'}>
+            {filter === 'open' ? 'Every alert has been sorted out.' : 'Alerts you mark as sorted out appear here.'}
+          </Empty>
         ) : (
-          alerts.map((a) => (
+          shown.map((a) => (
             <button key={a.id} type="button" className="item" onClick={() => nav(`/family/alert/${a.id}`)}>
               {a.status === 'new' ? <span className="dot-new" aria-label="New" /> : null}
               <span className={`lead ${RISK[a.risk].cls}`}>
@@ -37,11 +99,27 @@ export function AlertsList({ state, nav }) {
                   <span className="when">{timeAgo(a.createdAt)}</span>
                 </span>
                 <span className="clamp muted small">{a.summary || a.reason}</span>
-                {a.status === 'resolved' && <span className="badge safe" style={{ marginTop: 6 }}>Resolved</span>}
+                <span className="ctx-chips">
+                  {a.status === 'resolved' && <span className="ok">Sorted out</span>}
+                  {SCAM_TITLE[a.scamType] && <span>{SCAM_TITLE[a.scamType]}</span>}
+                  {a.live && <span>🎧 Heard live by Call Guard</span>}
+                  {a.helpline && <span>☎️ Called the helpline</span>}
+                  {a.risk === 'scam' && a.status !== 'resolved' && <span>📄 1930 report in one tap</span>}
+                </span>
               </span>
             </button>
           ))
         )}
+      </div>
+      <div className="calm-card">
+        <Icon name="shield" size={22} />
+        <div>
+          <b>Quiet means safe</b>
+          <p>
+            Alerts only appear when {h.elderName} chooses to tell you about a call
+            {h.checkinBy ? `, or misses the ${h.checkinBy} check-in` : ''}.
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -154,8 +232,11 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
           <div className={`risk-hero ${RISK[alert.risk].cls}`}>
             {alert.live && <span className="live-chip">🎧 Heard live by Call Guard, during the call</span>}
             {alert.helpline && <span className="live-chip">📞 Called the phone helpline</span>}
-            <span className="small" style={{ opacity: 0.9 }}>
-              {clock(alert.createdAt)} · {timeAgo(alert.createdAt)}
+            <span className="row between">
+              <span className="small" style={{ opacity: 0.9 }}>
+                {clock(alert.createdAt)} · {timeAgo(alert.createdAt)}
+              </span>
+              <ListenButton alert={alert} elderName={h.elderName} />
             </span>
             <h1>
               {h.elderName} {alert.risk === 'scam' ? 'got a scam call' : alert.risk === 'suspicious' ? 'got a suspicious call' : 'checked a call'}

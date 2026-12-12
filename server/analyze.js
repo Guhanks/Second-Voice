@@ -7,11 +7,11 @@ import { costInr } from '../src/lib/cost.js';
 import { SCAM_TYPES, SYSTEM_PROMPT } from './prompt.js';
 import { fail, generateJson } from './gemini.js';
 import { numberSignal } from './numbers.js';
+import { AUTHORITY } from '../ai/guardrails.js';
 
 // A caller claiming official authority can never be verified by phone, so such a
-// call is never "safe", whatever a (possibly fallback) model says. Enforced in code.
-const AUTHORITY =
-  /\b(bank|police|cbi|customs|court|rbi|trai|government|income tax|ed officer)\b|बैंक|बँक|पुलिस|पोलीस|सरकार|போலீஸ்|பேங்க்|வங்கி|పోలీస్|బ్యాంక్|ಪೊಲೀಸ್|ಬ್ಯಾಂಕ್|പോലീസ്|ബാങ്ക്|পুলিশ|পুলিচ|ব্যাংক|বেংক|પોલીસ|બેંક|ਪੁਲਿਸ|ਬੈਂਕ|ପୋଲିସ|ବ୍ୟାଙ୍କ|پولیس|بینک/i;
+// call is never "safe", whatever a (possibly fallback) model says. Enforced in code;
+// the word list is in ai/guardrails.js.
 
 export function applyAuthorityFloor(v, transcript) {
   if (v.risk !== 'safe' || !AUTHORITY.test(transcript)) return v;
