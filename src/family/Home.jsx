@@ -84,11 +84,16 @@ export default function Home({ state, nav, refresh, offline, onLeaveDemo, enroll
       )}
 
       {newAlert && (
-        <button type="button" className={`urgent ${newAlert.risk === 'scam' ? '' : 'amber'}`} onClick={() => nav(`/family/alert/${newAlert.id}`)}>
+        <button
+          type="button"
+          className={`urgent ${newAlert.risk === 'scam' ? '' : 'amber'} ${newAlert.moneyAtRisk ? 'money' : ''}`}
+          onClick={() => nav(`/family/alert/${newAlert.id}`)}
+        >
           <Icon name={RISK[newAlert.risk].icon} size={34} />
           <span className="grow">
             <strong>
-              {h.elderName}: {RISK[newAlert.risk].label.toLowerCase()} call · {timeAgo(newAlert.createdAt)}
+              {newAlert.moneyAtRisk ? `🚨 ${h.elderName}: money may be at risk` : `${h.elderName}: ${RISK[newAlert.risk].label.toLowerCase()} call`} ·{' '}
+              {timeAgo(newAlert.createdAt)}
             </strong>
             <span className="clamp">{newAlert.summary || newAlert.reason}</span>
           </span>

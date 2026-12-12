@@ -61,6 +61,8 @@ const EMPTY_UI = {
   finished: false,
   waitingReply: false,
   familyReply: null,
+  ask: '', // which yes/no question is on screen (data-ask, for tests)
+  golden: null, // golden-hour steps: a code, PIN or app had already gone to the caller
 };
 
 const WIZARD_KEY = 'second-voice.setupDone';
@@ -116,6 +118,7 @@ export default function App() {
   const answerRef = useRef(null);
   const choiceRef = useRef(null);
   const guardStopRef = useRef(null); // Call Guard's Stop button
+  const doneRef = useRef(null); // "I'm done" while the elder is speaking
   const goHomeRef = useRef(null);
   const afterHash = useRef(null); // the screen to show after a hash change we caused
   const screenRef = useRef(screen);
@@ -381,6 +384,7 @@ export default function App() {
     choiceRef.current?.(null); // a check-in waiting for a tap ends now, not 45 s later
     choiceRef.current = null;
     guardStopRef.current = null;
+    doneRef.current = null;
     setAsking(false);
     setChoosing(false);
     // Discard everything from the session: transcript, verdict, alert status.
@@ -444,6 +448,7 @@ export default function App() {
     paired: Boolean(profile),
     telegramOn: health.telegramReplies === true,
     reportCheck: (body) => deviceApi.reportCheck(body),
+    reportAtRisk: (body) => deviceApi.reportAtRisk(body),
     // The family's recorded voice: from the household when paired.
     hasTrustedVoice: profile ? async () => Boolean(profile.hasVoice) : undefined,
     playTrustedVoice: profile
@@ -467,6 +472,9 @@ export default function App() {
     checkedIn: () => setProfile((p) => (p ? { ...p, checkedInToday: true } : p)),
     onGuardStop: (fn) => {
       guardStopRef.current = fn;
+    },
+    onDoneSpeaking: (fn) => {
+      doneRef.current = fn;
     },
   });
 
@@ -635,7 +643,16 @@ export default function App() {
       )}
       {screen === 'home' && showTabs && <TabBar route="app" />}
       {(screen === 'listening' || screen === 'checkin') && (
-        <Listening lang={lang} ui={ui} asking={asking} onAnswer={onAnswer} onHome={goHome} choices={choices} onChoice={onChoice} />
+        <Listening
+          lang={lang}
+          ui={ui}
+          asking={asking}
+          onAnswer={onAnswer}
+          onHome={goHome}
+          choices={choices}
+          onChoice={onChoice}
+          onDone={() => doneRef.current?.()}
+        />
       )}
       {screen === 'guard' && (
         <CallGuard lang={lang} ui={ui} onStop={() => guardStopRef.current?.()} onHome={goHome} />

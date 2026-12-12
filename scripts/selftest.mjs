@@ -90,6 +90,19 @@ const safe = { risk: 'safe', reason: 'r', spoken_reply: 'x', reply_language: 'ta
 check('bank caller raised to suspicious', applyAuthorityFloor(safe, 'Someone from my bank called').risk, 'suspicious');
 check('tamil police caller raised', applyAuthorityFloor(safe, 'போலீஸ் phone பண்ணாங்க').risk, 'suspicious');
 check('raised reply is gentle and in their language', applyAuthorityFloor(safe, 'bank called').spoken_reply, t('ta', 'authUnsure'));
+check('the raise is recorded for "How Second Voice decided"', applyAuthorityFloor(safe, 'bank called').rules.join(), 'authority');
+{
+  const { traceLines } = await import('../src/lib/trace.js');
+  const lines = traceLines({ source: 'voice', model: 'gemini-3.6-flash', tokens: { in: 1550, out: 149 }, asked: 2, rules: ['authority'], latencyMs: 2140 });
+  check('explanation: engine, time, models asked, rule and cost', [
+    lines.some((l) => l.includes('gemini-3.6-flash')),
+    lines.some((l) => l.includes('2.1 s')),
+    lines.some((l) => l.startsWith('2 AI models')),
+    lines.some((l) => l.includes('never rated "safe"')),
+    lines.some((l) => l.includes('₹0.31')),
+  ].join(), 'true,true,true,true,true');
+  check('explanation for the offline check says so', traceLines({ source: 'offline' })[0].startsWith('Offline keyword check'), true);
+}
 check('every language has the gentle line', ['en','hi','ta','te','kn','ml','bn','mr','gu','pa','or','as','ur'].every((l) => t(l, 'authUnsure') !== t('en', 'authUnsure') || l === 'en'), true);
 check('clinic call stays safe', applyAuthorityFloor(safe, 'clinic called about my appointment').risk, 'safe');
 
@@ -615,6 +628,8 @@ Object.assign(process.env, saved);
   let out = await ask(300);
   check('hedged: a slow model is overtaken by the next one', `${out.status} ${out.body.model}`, '200 gemini-3.8-flash');
   check('...in about the hedge time plus one answer, not a full timeout', Date.now() - t0 < 1500, true);
+  check('...the tech trace shows the race: first cancelled, the hedge won', out.body.race.attempts.map((a) => `${a.model}:${a.why}:${a.outcome}`).join(), 'gemini-3.6-flash:first:cancelled,gemini-3.8-flash:hedge:won');
+  check('...asked at the hedge time', out.body.race.attempts[1].startMs >= 290 && out.body.race.attempts[1].startMs < 600, true);
   const calls = [];
   const slowFirst = fake({ 'gemini-3.6-flash': [5000, answer], 'gemini-3.8-flash': [100, answer] });
   globalThis.fetch = (url, opts) => (calls.push(url.split('/models/')[1].split(':')[0]), slowFirst(url, opts));
@@ -626,6 +641,7 @@ Object.assign(process.env, saved);
   t0 = Date.now();
   out = await ask(3000);
   check('a busy model hands over at once, without waiting for the hedge', `${out.status} ${out.body.model} ${Date.now() - t0 < 1000}`, '200 gemini-3.5-flash-lite true');
+  check('...the trace shows each hand-over', out.body.race.attempts.map((a) => `${a.why}:${a.outcome}`).join(), 'first:overloaded,fallback:overloaded,fallback:won');
   resetModelHealth();
 
   globalThis.fetch = fake({ 'gemini-3.6-flash': [700, answer], 'gemini-3.8-flash': [50, answer] });
@@ -643,6 +659,7 @@ Object.assign(process.env, saved);
   t0 = Date.now();
   out = await generateJson({ system: 's', parts: [{ text: 'x' }], schema: {}, firstTimeoutMs: 800, laterTimeoutMs: 600, hedgeMs: 300, tag: 'selftest' });
   check('every model slow: gives up by the deadline (first + later timeout)', `${out.status} ${Date.now() - t0 < 2000}`, '504 true');
+  check("...the failure still carries the race, for the phone's trace", `${out.body.error} ${out.body.race.attempts.map((a) => a.outcome).join()}`, 'upstream_unreachable timeout,timeout');
   resetModelHealth();
 
   globalThis.fetch = keep.fetch;
@@ -745,6 +762,165 @@ Object.assign(process.env, saved);
   );
   const anyone = (await api('POST', '/api/family/household', { ip: '198.51.100.36', body: { elderName: 'X', memberName: 'Y' } })).body.token;
   check('...a number only they reported is forgotten', (await api('GET', '/api/family/numbers/check', { token: anyone, query: { n: '9700011122' } })).body.reported, false);
+}
+
+// ---- Golden hour: a code, PIN or app had already gone to the caller ----------
+{
+  const { listenTo } = await import('../server/live.js');
+  const ip = '198.51.100.60';
+  const org = (await api('POST', '/api/partner/org', { ip, body: { name: 'Golden Bank', adminName: 'G', kind: 'bank' } })).body;
+  const code = (await api('GET', '/api/partner/enroll', { token: org.token })).body.code;
+  const h = (await api('POST', '/api/family/household', { ip, body: { elderName: 'Rukmini', memberName: 'Arun', elderLang: 'hi', orgCode: code } })).body;
+  const pc = (await api('POST', '/api/family/pair-code', { token: h.token })).body.code;
+  const dev = (await api('POST', '/api/device/pair', { ip, body: { code: pc } })).body.token;
+  const heard = [];
+  const stop = listenTo('org', org.orgId, (event, data) => heard.push(`${event}:${data.scamType || ''}${data.moneyAtRisk ? ':urgent' : ''}`));
+  await api('POST', '/api/device/check', { token: dev, body: { risk: 'scam', scamType: 'otp_upi_pin', language: 'hi', latencyMs: 2000 } });
+  check('golden hour: "I already gave the code" is counted', (await api('POST', '/api/device/at-risk', { token: dev, body: { scamType: 'otp_upi_pin', language: 'hi', source: 'voice' } })).status, 200);
+  const sent = await api('POST', '/api/alert', {
+    token: dev,
+    body: { verdict: { risk: 'scam', scam_type: 'otp_upi_pin', summary: 'SECRET-GAVE the OTP' }, transcript: 'SECRET मैंने OTP बता दिया', language: 'hi', moneyAtRisk: true },
+  });
+  stop();
+  check('...the partner hears it live, and the alert as urgent', heard.join(' '), 'check:otp_upi_pin atRisk:otp_upi_pin alert::urgent');
+  check('...the family sees the alert as money at risk', (await api('GET', '/api/family/state', { token: h.token })).body.alerts[0].moneyAtRisk, true);
+  const rep = (await api('GET', `/api/family/alerts/${sent.body.alertId}/report`, { token: h.token })).body;
+  check('...the complaint draft starts URGENT and asks for a freeze', rep.urgent && rep.text.startsWith('URGENT') && /freeze any transfer/.test(rep.text), true);
+  const ov = (await api('GET', '/api/partner/overview', { token: org.token })).body;
+  check('...partner overview: money at risk / urgent family alerts', `${ov.moneyAtRisk}/${ov.moneyAtRiskFamilyTold}`, '1/1');
+  check('...partner feed marks it, newest first', `${ov.recent[0].atRisk}/${ov.recent[0].scamType}/${ov.recent.length}`, 'true/otp_upi_pin/2');
+  check('...partner report carries it', (await api('GET', '/api/partner/report', { token: org.token })).body.moneyAtRisk, 1);
+  check('...the partner never sees the words', /SECRET/.test(JSON.stringify(ov)), false);
+  const plain = await api('POST', '/api/alert', { token: dev, body: { verdict: { risk: 'scam', scam_type: 'lottery_prize' }, language: 'hi' } });
+  check('an ordinary alert is not urgent', (await api('GET', `/api/family/alerts/${plain.body.alertId}`, { token: h.token })).body.moneyAtRisk, false);
+  check('...nor its complaint draft', (await api('GET', `/api/family/alerts/${plain.body.alertId}/report`, { token: h.token })).body.text.startsWith('Category:'), true);
+  check('an odd at-risk body is not a crash', (await api('POST', '/api/device/at-risk', { ip, body: { scamType: 5, language: {}, source: [] } })).status, 200);
+  check('the Telegram / WhatsApp text leads with money at risk', buildAlertText({ elderName: 'Appa', risk: 'scam', moneyAtRisk: true }).split('\n')[1].startsWith('🚨 MONEY AT RISK'), true);
+  check('...and only when it is', buildAlertText({ elderName: 'Appa', risk: 'scam' }).includes('MONEY AT RISK'), false);
+  const demo = (await api('POST', '/api/partner/demo', { ip: '198.51.100.61' })).body.token;
+  const dov = (await api('GET', '/api/partner/overview', { token: demo })).body;
+  check('the demo partner shows a few money-at-risk cases', dov.moneyAtRisk > 0 && dov.moneyAtRisk < 25 && dov.moneyAtRiskFamilyTold <= dov.moneyAtRisk, true, `${dov.moneyAtRisk}/${dov.moneyAtRiskFamilyTold}`);
+  const GH = ['askShared', 'askTellUrgent', 'ghTitle', 'gh1', 'gh2', 'ghFamily', 'ghAlone', 'gh3'];
+  check('golden-hour lines in all 13 languages', LANG_CODES.filter((l) => l !== 'en' && GH.some((k) => t(l, k) === t('en', k))).join(), '');
+  check('...the name is kept in every language',
+    LANG_CODES.filter((l) => !t(l, 'askTellUrgent', { name: 'Zed' }).includes('Zed') || !t(l, 'ghFamily', { name: 'Zed' }).includes('Zed')).join(), '');
+  check('...and 1930 is in both "call now" lines', LANG_CODES.filter((l) => !t(l, 'ghFamily', { name: 'Z' }).includes('1930') || !t(l, 'ghAlone').includes('1930')).join(), '');
+  const { traceLines } = await import('../src/lib/trace.js');
+  check('"How Second Voice decided" explains the golden hour', traceLines({ source: 'voice', atRisk: true }).some((l) => l.startsWith('Golden hour')), true);
+  check('...only when it happened', traceLines({ source: 'voice' }).some((l) => l.startsWith('Golden hour')), false);
+}
+
+// ---- Feature-phone helpline simulator (/ivr): demo partners only --------------
+{
+  const { listenTo } = await import('../server/live.js');
+  const { telephoneLine, decodeWav16, muLaw } = await import('../src/lib/audio.js');
+  const sine = (hz) => new Float32Array(16000).map((_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / 16000));
+  const phone = decodeWav16(telephoneLine(encodeWav(sine(440), 16000)));
+  check('helpline audio: 8 kHz, one second stays one second', `${phone.sampleRate}/${phone.samples.length}`, '8000/8000');
+  check('...a voice-band tone comes through', rms(phone.samples.slice(800)) > 0.22, true, rms(phone.samples.slice(800)));
+  check('...a 50 Hz hum is cut, as on a phone line', rms(decodeWav16(telephoneLine(encodeWav(sine(50), 16000))).samples.slice(800)) < 0.15, true);
+  check('...8-bit mu-law keeps loud and quiet samples close', Math.abs(muLaw(0.5) - 0.5) < 0.02 && Math.abs(muLaw(0.01) - 0.01) < 0.002, true);
+
+  const ip = '198.51.100.70';
+  const realOrg = (await api('POST', '/api/partner/org', { ip, body: { name: 'Real Bank', adminName: 'R', kind: 'bank' } })).body.token;
+  check('the helpline simulator needs a partner sign-in', (await api('GET', '/api/partner/ivr/callers')).status, 401);
+  check('a real partner cannot use the simulator', (await api('GET', '/api/partner/ivr/callers', { token: realOrg })).status, 403);
+  check('...nor send a family alert through it', (await api('POST', '/api/partner/ivr/alert', { token: realOrg, body: { householdId: 'x', verdict: { risk: 'scam' } } })).status, 403);
+  const demo = (await api('POST', '/api/partner/demo', { ip })).body;
+  const code = (await api('GET', '/api/partner/enroll', { token: demo.token })).body.code;
+  const fam = (await api('POST', '/api/family/household', { ip, body: { elderName: 'Savitri', memberName: 'Kiran', elderLang: 'mr', orgCode: code } })).body;
+  const callers = (await api('GET', '/api/partner/ivr/callers', { token: demo.token })).body;
+  check('the newest household is the first caller', `${callers.callers[0].name}/${callers.callers[0].lang}/${callers.callers.length}`, 'Savitri/mr/8');
+  check('...and no family names reach the simulator', /Kiran/.test(JSON.stringify(callers)), false);
+  const hid = callers.callers[0].id;
+  const orgHeard = [];
+  const famHeard = [];
+  const stopOrg = listenTo('org', demo.orgId, (event, data) => orgHeard.push(`${event}:${data.helpline ? 'helpline' : ''}`));
+  const stopFam = listenTo('household', hid, (event, data) => famHeard.push(`${event}:${data.helpline}:${data.moneyAtRisk}:${data.live}`));
+  check('a helpline call is counted', (await api('POST', '/api/partner/ivr/check', { token: demo.token, body: { householdId: hid, risk: 'scam', scamType: 'digital_arrest', language: 'mr', latencyMs: 2500 } })).status, 200);
+  await api('POST', '/api/partner/ivr/at-risk', { token: demo.token, body: { householdId: hid, scamType: 'digital_arrest', language: 'mr' } });
+  const sent = await api('POST', '/api/partner/ivr/alert', {
+    token: demo.token,
+    body: { householdId: hid, verdict: { risk: 'scam', scam_type: 'digital_arrest', summary: 'Fake CBI officer' }, transcript: 'CBI', language: 'mr', moneyAtRisk: true, live: true },
+  });
+  stopOrg();
+  stopFam();
+  check('...the family gets the alert live: from the helpline, urgent, not Call Guard', `${sent.status}/${famHeard.join()}`, '200/alert:true:true:false');
+  check('...the partner sees the helpline events live', orgHeard.join(' '), 'check:helpline atRisk:helpline alert:');
+  check('...the family app shows it as a helpline call', (await api('GET', '/api/family/state', { token: fam.token })).body.alerts[0].helpline, true);
+  const ov = (await api('GET', '/api/partner/overview', { token: demo.token })).body;
+  check('...the partner feed marks the helpline call', `${ov.recent[0].helpline}/${ov.recent[0].atRisk}/${ov.recent[1].helpline}`, 'true/true/true');
+  const demo2 = (await api('POST', '/api/partner/demo', { ip: '198.51.100.71' })).body.token;
+  check("a demo partner can't call as another partner's elder", (await api('POST', '/api/partner/ivr/alert', { token: demo2, body: { householdId: hid, verdict: { risk: 'scam' } } })).status, 404);
+  check('...or with no caller at all', (await api('POST', '/api/partner/ivr/check', { token: demo2, body: { risk: 'scam' } })).status, 404);
+  const IVRK = ['ivrWelcome', 'ivrKeys', 'ivrBye', 'ivrAskTell', 'ivrAskTellUrgent', 'ivrSent', 'ivrNotSent', 'ivrGhFamily'];
+  check('helpline lines in all 13 languages', LANG_CODES.filter((l) => l !== 'en' && IVRK.some((k) => t(l, k) === t('en', k))).join(), '');
+  check('..."1" and "2" are in every keypad prompt', LANG_CODES.filter((l) => !t(l, 'ivrKeys').includes('1') || !t(l, 'ivrKeys').includes('2')).join(), '');
+  check('...and 1930 in every "call with your family" line', LANG_CODES.filter((l) => !t(l, 'ivrGhFamily').includes('1930')).join(), '');
+}
+
+// ---- Tech trace (?debug=1): the model race, the rules in code, the Scam Number Network ----
+{
+  const { finishVerdict } = await import('../server/analyze.js');
+  const { numbersIn, numberSignal, ensureDemoNetwork } = await import('../server/numbers.js');
+  const { costInr } = await import('../src/lib/cost.js');
+  const { resetModelHealth } = await import('../server/gemini.js');
+  const { resetLimitsForTests } = await import('../server/limits.js');
+  const { applyKeywordFloor } = await import('../src/lib/api.js');
+  ensureDemoNetwork();
+  check('a number said in the call is found', numbersIn('He called from +91 98765-43210 and wants ₹50,000').join(), '9876543210');
+  check('...also in Tamil digits', numbersIn('௯௮௭௬௫ ௪௩௨௧௦ நம்பர்ல இருந்து').join(), '9876543210');
+  check('...but amounts and codes are not numbers', numbersIn('pay 50000 rupees, 1,50,000, OTP 482913').join(), '');
+  check('a demo phone sees the demo network', numberSignal('call from 555 001 2345', { demo: true })?.families, 9);
+  check("...a real phone doesn't", numberSignal('call from 555 001 2345', {})?.reported, false);
+
+  const race = { ms: 1600, hedgeMs: 5000, attempts: [{ model: 'gemini-3.6-flash', why: 'first', startMs: 0, ms: 1600, outcome: 'won' }], skipped: [] };
+  const base = { risk: 'safe', scam_type: 'none', reason: 'Seems fine.', summary: 's', spoken_reply: 'ok', reply_language: 'en', model: 'gemini-3.6-flash', tokens: { in: 1000, out: 100 }, asked: 1, race };
+  let v = finishVerdict(base, 'A man called from 555 001 2345 about my electricity bill', { engine: 'audio', viewer: { demo: true } });
+  check('a confirmed scam number is never "safe"', `${v.risk}/${v.rules.join()}/${v.spoken_reply === t('en', 'fbSuspicious')}`, 'suspicious/number/true');
+  check('...the trace says which rule fired, with the masked number only', `${v.trace.rules.map((r) => `${r.id}:${r.result}`).join()} ${v.trace.rules[1].number.masked}`, 'authority_floor:not_heard,number_network:raised +91 55XXX XX345');
+  check("...plus the model's own answer, the race and the cost", `${v.trace.aiRisk} ${v.trace.race.attempts[0].outcome} ${v.trace.costInr.toFixed(4)} ${'race' in v}`, 'safe won 0.2025 false');
+  check('the full number never leaves the server', JSON.stringify(v).includes('5550012345'), false);
+  v = finishVerdict({ ...base, risk: 'scam' }, 'The police called from 555 001 2345', { engine: 'text', viewer: { demo: true } });
+  check('rules with nothing to raise say so', v.trace.rules.map((r) => `${r.id}:${r.result}`).join(), 'authority_floor:no_change,number_network:no_change');
+  check('...the authority rule names the word it heard', v.trace.rules[0].heard, 'police');
+  v = finishVerdict(base, 'mumble', { engine: 'audio', clear: false });
+  check('too little heard: the rules do not run', `${v.risk} ${v.trace.rules.map((r) => r.id).join()}`, 'safe clarity_gate');
+  check('cost at the paid price', costInr('gemini-3.5-flash-lite', { in: 1e6, out: 0 }).toFixed(2), '27.00');
+  check('...unknown model: no made-up cost', costInr('some-model', { in: 5, out: 5 }), null);
+  check('the keyword floor reports what it matched', JSON.stringify(applyKeywordFloor({ risk: 'safe', reason: 'r' }, 'he asked for my OTP and said arrest', 'en', 'voice').kw), '{"score":4,"hits":["otp","arrest"],"applied":true}');
+
+  // Through the route: a paired demo phone's token reaches the number check.
+  const keep = { fetch: globalThis.fetch, key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL };
+  process.env.GEMINI_API_KEY = 'test';
+  delete process.env.GEMINI_MODEL;
+  resetModelHealth();
+  resetLimitsForTests();
+  const said = { risk: 'safe', scam_type: 'none', reason: 'A normal bill reminder.', summary: 's', spoken_reply: 'Nothing wrong.', reply_language: 'en' };
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(said) }] } }], usageMetadata: { promptTokenCount: 800, candidatesTokenCount: 60 } }),
+  });
+  const ip = '198.51.100.80';
+  const demo = (await api('POST', '/api/partner/demo', { ip })).body;
+  const code = (await api('GET', '/api/partner/enroll', { token: demo.token })).body.code;
+  const fam = (await api('POST', '/api/family/household', { ip, body: { elderName: 'Lakshmi', memberName: 'Anu', elderLang: 'en', orgCode: code } })).body.token;
+  const pc = (await api('POST', '/api/family/pair-code', { token: fam })).body.code;
+  const phone = (await api('POST', '/api/device/pair', { ip, body: { code: pc } })).body.token;
+  const words = { transcript: 'A man called from 555 001 2345 about my electricity bill', lang: 'en' };
+  const paired = await api('POST', '/api/analyze', { ip, token: phone, body: words });
+  check('a paired demo phone: a number said is checked against its demo network', `${paired.status} ${paired.body.risk} ${paired.body.trace?.rules[1].result}`, '200 suspicious raised');
+  check('...the answer carries the race and the cost', `${paired.body.trace?.race.attempts[0].outcome} ${paired.body.trace?.costInr > 0}`, 'won true');
+  const unpaired = await api('POST', '/api/analyze', { ip, body: words });
+  check('...an unpaired phone still gets its answer, without demo reports', `${unpaired.status} ${unpaired.body.risk} ${unpaired.body.trace?.rules[1].result}`, '200 safe not_reported');
+  check('...and a stale token never blocks a check', (await api('POST', '/api/analyze', { ip, token: 'not-a-real-token', body: words })).status, 200);
+  globalThis.fetch = keep.fetch;
+  if (keep.key) process.env.GEMINI_API_KEY = keep.key;
+  else delete process.env.GEMINI_API_KEY;
+  if (keep.model) process.env.GEMINI_MODEL = keep.model;
+  resetModelHealth();
+  resetLimitsForTests();
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

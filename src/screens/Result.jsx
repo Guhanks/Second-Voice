@@ -1,10 +1,10 @@
 import { t } from '../lib/i18n.js';
 import { telHref } from '../lib/http.js';
+import { traceLines } from '../lib/trace.js';
+import { DEBUG } from '../lib/debug.js';
+import TechTrace from './TechTrace.jsx';
 import YesNo from './YesNo.jsx';
 import { AlertIcon, CheckIcon, HeartIcon, PhoneIcon, SendIcon, ShieldIcon, StopIcon } from './icons.jsx';
-
-// Where the verdict came from (llm / offline / fallback / demo): only with ?debug=1.
-const DEBUG = new URLSearchParams(window.location.search).has('debug');
 
 const VERDICT_ICON = { scam: StopIcon, suspicious: AlertIcon, safe: ShieldIcon };
 
@@ -29,7 +29,7 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
       </section>
 
       {ui.caption && !ui.waitingReply && (
-        <section className="card ask-card">
+        <section className="card ask-card" data-ask={ui.ask || undefined}>
           <p className="caption question">{ui.caption}</p>
           {asking && <YesNo lang={lang} onAnswer={onAnswer} tapOnly={asking === 'tap'} />}
         </section>
@@ -97,6 +97,18 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </section>
       )}
 
+      {/* Golden hour: a code, PIN or app had already gone to the caller. */}
+      {ui.golden && !asking && (
+        <section className="card golden-card" role="alert" lang={ui.golden.lang}>
+          <h2>{ui.golden.title}</h2>
+          <ol>
+            {ui.golden.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </section>
+      )}
+
       {verdict.risk !== 'safe' && !asking && callHref && (
         <a className="action-btn primary" href={callHref}>
           📞 {t(lang, 'callName', { name: contact || '' })}
@@ -125,7 +137,20 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </button>
       )}
 
-      {DEBUG && verdict.source && <p className="source">source: {verdict.source}</p>}
+      {/* The logic behind the answer, collapsed: an elder sees only the answer above. */}
+      {!asking && ui.finished && traceLines(verdict).length > 0 && (
+        <details className="trace">
+          <summary>{t(lang, 'howDecided')}</summary>
+          <ul dir="ltr" lang="en">
+            {traceLines(verdict).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {/* Mentor / tech trace: only on a phone opened once with ?debug=1, never an elder's. */}
+      {DEBUG && !asking && <TechTrace verdict={verdict} />}
     </main>
   );
 }

@@ -105,10 +105,21 @@ function checksSince(orgId, since) {
     .all(orgId, since);
 }
 
+/** Golden hour: the elder said a code, PIN or app had already gone to the caller. */
+function atRiskSince(orgId, since) {
+  return getDb()
+    .prepare(
+      `SELECT e.created_at, e.scam_type, e.language, e.source FROM events e
+       JOIN households h ON h.id = e.household_id
+       WHERE h.org_id = ? AND e.type = 'at_risk' AND e.created_at >= ? ORDER BY e.created_at`,
+    )
+    .all(orgId, since);
+}
+
 function alertsSince(orgId, since) {
   return getDb()
     .prepare(
-      `SELECT a.created_at, MIN(r.created_at) AS first_reply FROM alerts a
+      `SELECT a.created_at, a.urgent, MIN(r.created_at) AS first_reply FROM alerts a
        JOIN households h ON h.id = a.household_id
        LEFT JOIN replies r ON r.alert_id = a.id
        WHERE h.org_id = ? AND a.created_at >= ? GROUP BY a.id`,
@@ -138,6 +149,7 @@ export function overview(admin, t = now()) {
     .get(org.id, istDayStart(t)).n;
   const checks = checksSince(org.id, start);
   const alerts = alertsSince(org.id, start);
+  const atRisk = atRiskSince(org.id, start);
   const replyMinutes = alerts.filter((a) => a.first_reply).map((a) => (a.first_reply - a.created_at) / 60000);
 
   const days = Array.from({ length: WINDOW_DAYS }, (_, i) => ({ day: start + i * DAY, checks: 0, scams: 0, suspicious: 0 }));
@@ -168,6 +180,9 @@ export function overview(admin, t = now()) {
     medianReplyMinutes: replyMinutes.length ? round1(median(replyMinutes)) : null,
     // Call Guard: scams caught while the call was still going on.
     liveCatches: checks.filter((c) => c.source === 'guard' && c.risk === 'scam').length,
+    // Golden hour: a code, PIN or app had already gone to the caller; steps spoken at once.
+    moneyAtRisk: atRisk.length,
+    moneyAtRiskFamilyTold: alerts.filter((a) => a.urgent === 1).length,
     // Spoken warnings this partner sent to its elders' phones.
     warningsSent: db.prepare('SELECT COUNT(*) AS n FROM org_warnings WHERE org_id = ? AND created_at >= ?').get(org.id, start).n,
     // Scam Number Network: numbers this partner's families flagged for everyone.
@@ -177,16 +192,32 @@ export function overview(admin, t = now()) {
       )
       .get(org.id, start).n,
     days,
-    recent: checks
-      .slice(-15)
-      .reverse()
-      .map((c) => ({
+    // Newest first. The sort is stable, so events of the same millisecond stay newest first,
+    // with "money at risk" above the check it belongs to.
+    recent: [
+      ...atRisk
+        .slice(-15)
+        .reverse()
+        .map((e) => ({
+          at: e.created_at,
+          risk: 'scam',
+          scamType: typeOf(e),
+          language: e.language,
+          live: e.source === 'guard',
+          helpline: e.source === 'ivr',
+          atRisk: true,
+        })),
+      ...checks.slice(-15).reverse().map((c) => ({
         at: c.created_at,
         risk: c.risk,
         scamType: c.risk === 'safe' ? null : typeOf(c),
         language: c.language,
         live: c.source === 'guard',
+        helpline: c.source === 'ivr',
       })),
+    ]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 15),
   };
 }
 
@@ -310,6 +341,8 @@ export function report(admin, t = now()) {
     medianReplyMinutes: o.medianReplyMinutes,
     checkinRate: phoneDays ? Math.min(1, checkinDays / phoneDays) : null,
     liveCatches: o.liveCatches,
+    moneyAtRisk: o.moneyAtRisk,
+    moneyAtRiskFamilyTold: o.moneyAtRiskFamilyTold,
     numbersReported: o.numbersReported,
     warningsSent: o.warningsSent,
     topTypes: r.types.filter((x) => x.type !== 'unclear').slice(0, 6).map((x) => ({ type: x.type, total: x.total, rising: x.rising })),

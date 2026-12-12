@@ -168,6 +168,15 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
     reply_language: last.reply_language,
     source: 'guard',
     live: true,
+    model: last.model,
+    tokens: last.tokens,
+    asked: last.asked,
+    rules: last.rules,
+    latencyMs: last.latencyMs,
+    // Tech trace (?debug=1): the window that decided it, and how many were judged.
+    trace: last.trace,
+    kw: last.kw,
+    pipeline: { windows: guardState.checks, tries: [] },
   };
   const replyLang = isLang(last.reply_language) ? last.reply_language : lang;
   io.reportCheck?.({

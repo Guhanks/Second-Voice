@@ -44,6 +44,8 @@ export const deviceApi = {
   checkin: (body) => call('/api/device/checkin', { method: 'POST', body }),
   /** Anonymous metrics: verdict, language, timing. Fire-and-forget. */
   reportCheck: (body) => call('/api/device/check', { method: 'POST', body }).catch(() => {}),
+  /** Golden hour: a code, PIN or app had already gone to the caller. Anonymous, fire-and-forget. */
+  reportAtRisk: (body) => call('/api/device/at-risk', { method: 'POST', body }).catch(() => {}),
   nextStory: (lang, after) =>
     api(`/api/stories/next?lang=${encodeURIComponent(lang)}${after ? `&after=${encodeURIComponent(after)}` : ''}`, { timeoutMs: 45000 }),
   /** The family's recorded voice as an object URL (revoke when done), or null. */

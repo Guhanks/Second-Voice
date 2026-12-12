@@ -47,6 +47,13 @@ export default function Report({ tick }) {
                 </span>
               </div>
               <div>
+                <b>{fmt(r.moneyAtRisk || 0)}</b>
+                <span>
+                  times a code or app had already gone to the caller: steps spoken at once, {fmt(r.moneyAtRiskFamilyTold || 0)}{' '}
+                  urgent family alerts
+                </span>
+              </div>
+              <div>
                 <b>{fmt(r.numbersReported || 0)}</b>
                 <span>scam numbers your families flagged for everyone</span>
               </div>

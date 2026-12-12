@@ -103,6 +103,11 @@
   gap: 16px;
   margin-bottom: 18px;
 }
+.p-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .p-head h1 {
   font-size: 28px;
   margin: 0;
@@ -150,7 +155,7 @@
 /* ---------- Tiles ---------- */
 .p-tiles {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -579,6 +584,17 @@
   border-radius: 999px;
   background: #fdecee;
   color: #8a0f1f;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* Golden hour: a code or app had already gone to the caller. Before the scam type, so no margin before it. */
+.p-risk-chip {
+  display: inline-block;
+  margin-inline-end: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #8a0f1f;
+  color: #fff;
   font-size: 12px;
   font-weight: 700;
 }

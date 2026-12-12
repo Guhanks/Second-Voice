@@ -24,6 +24,9 @@ export function buildReport({ alert, elderName, reporterName, reporterPhone }) {
   const category = TYPE_LABEL[alert.scamType] || 'Phone call fraud attempt';
   const amount = (alert.transcript.match(AMOUNT) || [])[0];
   const lines = [
+    alert.moneyAtRisk
+      ? 'URGENT: MONEY MAY ALREADY BE AT RISK. Please act within the golden hour.'
+      : null,
     `Category: ${category}`,
     `Victim: ${elderName} (senior citizen)`,
     `Reported by: ${reporterName}${reporterPhone ? `, ${reporterPhone}` : ''} (family member)`,
@@ -33,16 +36,24 @@ export function buildReport({ alert, elderName, reporterName, reporterPhone }) {
     alert.summary || alert.reason || 'A caller attempted to defraud a senior citizen over the phone.',
     '',
     alert.transcript ? `In the victim's own words (as recorded by the Second Voice app): "${alert.transcript}"` : null,
+    alert.moneyAtRisk
+      ? `At ${when} IST the victim said they had already given the caller a code (OTP), PIN or bank details, or installed an app the caller asked for.`
+      : null,
     amount ? `Amount mentioned: ${amount}` : 'Amount mentioned: [add if money was asked for or sent]',
     'Caller phone number / WhatsApp number: [add from the call log]',
     'Money transferred: [No / Yes: add amount, date, bank and UTR or transaction ID]',
     '',
-    'Requested action: please register this complaint, and block the number and any accounts involved.',
+    alert.moneyAtRisk
+      ? 'Requested action: please freeze any transfer from the victim\'s accounts and the receiving accounts at once, register this complaint, and block the number.'
+      : 'Requested action: please register this complaint, and block the number and any accounts involved.',
   ];
   return {
+    urgent: alert.moneyAtRisk === true,
     text: lines.filter((l) => l !== null).join('\n'),
     portal: 'https://cybercrime.gov.in',
     helpline: '1930',
-    note: 'If money was already sent, call 1930 immediately: quick reporting gives the best chance of freezing the money.',
+    note: alert.moneyAtRisk
+      ? 'Call 1930 now, and the bank\'s fraud line (on the back of their card) to block cards, UPI and net banking. Reporting within the first hour gives the best chance of freezing the money.'
+      : 'If money was already sent, call 1930 immediately: quick reporting gives the best chance of freezing the money.',
   };
 }

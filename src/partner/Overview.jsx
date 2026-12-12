@@ -15,9 +15,17 @@ export default function Overview({ state, flash, nav }) {
               <h1>Overview</h1>
               <p className="muted">Last {o.windowDays} days across {fmt(o.elders)} enrolled elders</p>
             </div>
-            <button type="button" className="btn ghost" onClick={() => nav('/partner/enroll')}>
-              <Icon name="qr" size={20} /> Enroll families
-            </button>
+            <div className="p-head-actions">
+              {o.org.demo && (
+                // Feature-phone helpline simulator: demo partners only (server/ivr.js).
+                <a className="btn ghost" href="/ivr" target="_blank" rel="noreferrer">
+                  <Icon name="phone" size={20} /> Test the phone helpline
+                </a>
+              )}
+              <button type="button" className="btn ghost" onClick={() => nav('/partner/enroll')}>
+                <Icon name="qr" size={20} /> Enroll families
+              </button>
+            </div>
           </header>
 
           {o.elders === 0 ? (
@@ -38,6 +46,12 @@ export default function Overview({ state, flash, nav }) {
                   label="Scams caught"
                   value={fmt(o.byRisk.scam)}
                   sub={`${fmt(o.liveCatches || 0)} stopped during the call · + ${fmt(o.byRisk.suspicious)} told to be careful`}
+                  tone="scam"
+                />
+                <Tile
+                  label="Money at risk"
+                  value={fmt(o.moneyAtRisk || 0)}
+                  sub={`Code or app already given: steps spoken at once · ${fmt(o.moneyAtRiskFamilyTold || 0)} urgent family alerts`}
                   tone="scam"
                 />
                 <Tile
@@ -65,8 +79,10 @@ export default function Overview({ state, flash, nav }) {
                         <li key={`${r.at}-${i}`} className={i === 0 && flash?.kind === 'check' ? 'fresh' : ''}>
                           <RiskBadge risk={r.risk} />
                           <span className="grow">
+                            {r.atRisk && <span className="p-risk-chip">money at risk</span>}
                             {r.scamType ? SCAM_TYPE_LABEL[r.scamType] || 'Other' : 'Genuine call'}
                             {r.live && <span className="p-live-chip">during the call</span>}
+                            {r.helpline && <span className="p-live-chip">phone helpline</span>}
                             <span className="muted small"> · {LANGS[r.language]?.name || 'Unknown language'}</span>
                           </span>
                           <span className="muted small">{timeAgo(r.at)}</span>

@@ -55,8 +55,11 @@ try {
 
   // ---- 4. Verdict, consent, family alert
   check('verdict screen after the warning', await E.until(`!!document.querySelector('.result.risk-scam .verdict')`, 90000), await E.js(`document.querySelector('.verdict')?.textContent`));
-  check('asked whether to tell the family', await E.until(`!!document.querySelector('.answer.yes')`, 60000));
-  await E.click('.answer.yes');
+  // Golden hour: nothing was given away in this call, so "no".
+  check('asked whether a code or app already went', await E.until(`!!document.querySelector('[data-ask="shared"] .answer.no')`, 60000));
+  await E.click('[data-ask="shared"] .answer.no');
+  check('asked whether to tell the family', await E.until(`!!document.querySelector('[data-ask="tell"] .answer.yes')`, 60000));
+  await E.click('[data-ask="tell"] .answer.yes');
   check('family alerted', await E.until(`!!document.querySelector('.alert-card.status.ok')`, 20000));
   await E.shot('guard-sent');
   check("family's phone shows the alert live", await F.until(`!!document.querySelector('.urgent')`, 15000));
@@ -67,6 +70,8 @@ try {
   check('the alert says it was heard live during the call', /Heard live during the call/.test(a?.summary || ''), a?.summary);
   check('no words of the call are sent to the family', !a?.transcript, a?.transcript);
   check('mic released after the verdict', await E.js(`!document.querySelector('.rec-dot')`));
+  check('no golden-hour steps after a "no"', await E.js(`!document.querySelector('.golden-card')`));
+  check('the family alert is not marked urgent', a?.moneyAtRisk === false, String(a?.moneyAtRisk));
 
   const errs = [...(await E.errors()), ...(await F.errors())];
   check('no JavaScript errors', errs.length === 0, errs.join(' | '));

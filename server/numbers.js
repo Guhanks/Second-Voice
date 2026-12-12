@@ -156,6 +156,35 @@ export function checkNumber(number, viewer = {}) {
   return found ? { reported: true, ...found } : { reported: false, masked: maskNumber(n), families: 0, confirmed: false };
 }
 
+// Digits in Indian scripts (and Urdu's): Gemini may write a spoken number as ९८७… or ௯௮௭…
+const DIGIT_ZEROS = [0x0660, 0x06f0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66];
+const asciiDigits = (s) =>
+  s.replace(/[٠-٩۰-۹०-९০-৯੦-੯૦-૯୦-୯௦-௯౦-౯೦-೯൦-൯]/g, (c) => {
+    const cp = c.codePointAt(0);
+    return String(cp - DIGIT_ZEROS.find((z) => cp >= z && cp <= z + 9));
+  });
+
+/** Phone numbers said in a call description (at most 3), canonical form. Amounts are too short to match. */
+export function numbersIn(text, max = 3) {
+  const found = [];
+  for (const m of asciiDigits(String(text || '')).matchAll(/\+?\d[\d \t-]{8,20}\d/g)) {
+    const n = normaliseNumber(m[0]);
+    if (n && n.length >= 10 && !found.includes(n)) found.push(n);
+    if (found.length >= max) break;
+  }
+  return found;
+}
+
+/**
+ * The elder said the number that called: what the network knows about it, for the
+ * verdict rules and the tech trace. Only the masked form leaves; nothing is stored.
+ * @returns {null | {masked:string, reported:boolean, families:number, confirmed:boolean, scamType?:string, tollFree?:boolean}}
+ */
+export function numberSignal(transcript, viewer = {}) {
+  const heard = numbersIn(transcript).map((n) => checkNumber(n, viewer));
+  return heard.find((h) => h.reported) || heard[0] || null;
+}
+
 /** Store one household's report of a number. @returns {{hash: string, added: boolean}} */
 export function recordReport({ number, householdId, scamType = null, at = now() }) {
   const n = normaliseNumber(number);

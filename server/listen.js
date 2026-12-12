@@ -9,7 +9,7 @@ import { LANGS, LANG_CODES, isLang } from '../src/lib/languages.js';
 import { parseYesNo } from '../src/lib/yesno.js';
 import { AUDIO_ADDENDUM, CALLGUARD_PROMPT, CHECKIN_PROMPT, SYSTEM_PROMPT, YESNO_PROMPT } from './prompt.js';
 import { fail, generateJson } from './gemini.js';
-import { VERDICT_PROPS, applyAuthorityFloor, isVerdict } from './analyze.js';
+import { VERDICT_PROPS, finishVerdict, isVerdict } from './analyze.js';
 
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // ~2 min of 16 kHz mono 16-bit
 const MIN_AUDIO_BYTES = 44 + 3200; // header + 0.1 s
@@ -85,9 +85,10 @@ export function isWav(buf) {
 }
 
 /**
- * @param {{audio: Buffer, params: URLSearchParams | Record<string,string>}} input
+ * @param {{audio: Buffer, params: URLSearchParams | Record<string,string>, viewer?: object}} input
+ *   viewer: who is asking (a paired phone sees its own demo's Scam Number Network)
  */
-export async function listen({ audio, params } = {}) {
+export async function listen({ audio, params, viewer = {} } = {}) {
   const get = (k) => (params instanceof URLSearchParams ? params.get(k) : params?.[k]) ?? undefined;
   if (!isWav(audio)) return fail(400, 'missing_audio');
   if (audio.length > MAX_AUDIO_BYTES) return fail(413, 'audio_too_long');
@@ -138,7 +139,7 @@ export async function listen({ audio, params } = {}) {
     return { status: 200, body: v };
   }
 
-  if (mode === 'callguard') return callGuard(inline, hint, String(get('ctx') || '').slice(0, MAX_GUARD_NOTES));
+  if (mode === 'callguard') return callGuard(inline, hint, String(get('ctx') || '').slice(0, MAX_GUARD_NOTES), viewer);
 
   const out = await generateJson({
     tag: 'listen:describe',
@@ -158,10 +159,10 @@ export async function listen({ audio, params } = {}) {
   if (!isLang(v.language)) v.language = hint || 'en';
   if (!isLang(v.reply_language)) v.reply_language = v.language;
   if (!v.transcript.trim()) v.clarity = 'unclear';
-  return { status: 200, body: v.clarity === 'clear' ? applyAuthorityFloor(v, v.transcript) : v };
+  return { status: 200, body: finishVerdict(v, v.transcript, { engine: 'audio', viewer, clear: v.clarity === 'clear' }) };
 }
 
-async function callGuard(inline, hint, notes) {
+async function callGuard(inline, hint, notes, viewer) {
   const out = await generateJson({
     tag: 'listen:callguard',
     system: CALLGUARD_PROMPT,
@@ -185,7 +186,11 @@ async function callGuard(inline, hint, notes) {
   if (!isLang(v.reply_language)) v.reply_language = v.elder_language;
   for (const k of ['caller_claims', 'caller_wants', 'summary', 'reason']) v[k] = String(v[k] || '').slice(0, 400);
   if (!v.transcript.trim()) v.clarity = 'unclear';
+  const judged = finishVerdict(v, v.transcript, { engine: 'callguard', viewer, clear: v.clarity === 'clear' });
   // Too little heard to act on: never tell a caller off (or the elder to hang up) on a guess.
-  if (v.clarity !== 'clear' && v.risk === 'scam') v.risk = 'suspicious';
-  return { status: 200, body: v.clarity === 'clear' ? applyAuthorityFloor(v, v.transcript) : v };
+  if (v.clarity !== 'clear' && judged.risk === 'scam') {
+    judged.risk = 'suspicious';
+    judged.trace.rules.push({ id: 'guard_unclear', result: 'lowered' });
+  }
+  return { status: 200, body: judged };
 }

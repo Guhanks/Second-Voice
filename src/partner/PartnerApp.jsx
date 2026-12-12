@@ -53,6 +53,7 @@ export default function PartnerApp() {
     const stop = partnerApi.live({
       hello: reload, // (re)connected: catch up on anything missed while the connection was down
       check: bump('check'),
+      atRisk: bump('atRisk'),
       alert: bump('alert'),
       checkin: bump('checkin'),
       missed: bump('missed'),
@@ -158,9 +159,13 @@ function LiveToast({ flash }) {
     flash.kind === 'check'
       ? flash.risk === 'safe'
         ? 'An elder checked a call: it looked safe.'
+        : flash.helpline
+          ? `A call to the phone helpline: ${flash.risk === 'scam' ? 'scam' : 'be careful'}, ${SCAM_TYPE_LABEL[flash.scamType] || 'other'}.`
         : flash.live && flash.risk === 'scam'
           ? `Call Guard stopped a scam during the call: ${SCAM_TYPE_LABEL[flash.scamType] || 'other'}.`
           : `An elder checked a call: ${flash.risk === 'scam' ? 'scam' : 'be careful'}, ${SCAM_TYPE_LABEL[flash.scamType] || 'other'}.`
+      : flash.kind === 'atRisk'
+        ? `Money at risk: an elder said a code or app had already gone to a caller (${SCAM_TYPE_LABEL[flash.scamType] || 'other'}). Steps to stop the money were spoken at once.`
       : flash.kind === 'warning'
         ? `Warning sent: ${flash.elders} ${flash.elders === 1 ? 'elder' : 'elders'} will hear about ${SCAM_TYPE_LABEL[flash.scamType] || 'this scam'} calls in their own language.`
       : flash.kind === 'number'
@@ -173,7 +178,7 @@ function LiveToast({ flash }) {
             : 'An elder checked in.'
           : 'An elder missed their check-in. Their family has been told.';
   return (
-    <div className={`p-live ${flash.risk === 'scam' || flash.needsHelp || flash.kind === 'number' ? 'scam' : ''}`} role="status">
+    <div className={`p-live ${flash.risk === 'scam' || flash.needsHelp || flash.kind === 'number' || flash.kind === 'atRisk' ? 'scam' : ''}`} role="status">
       <span className="p-dot" /> Live · {text}
     </div>
   );

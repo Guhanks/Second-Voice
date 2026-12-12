@@ -53,27 +53,36 @@ try {
   await sleep(1700);
   await E.js(`document.querySelector('.big-btn').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))`);
   check('elder gets the Tamil scam verdict', await E.until(`(document.querySelector('.verdict')||{}).textContent==='மோசடி!'`, 40000));
-  check('consent asked', await E.until(`!!document.querySelector('.answer.yes')`, 60000));
+  // Golden hour: "did you already give them a code or install an app?" Yes: money at risk.
+  check('golden hour: asked whether a code or app already went', await E.until(`!!document.querySelector('[data-ask="shared"] .answer.yes')`, 60000));
+  await E.shot('elder-golden-question');
+  await E.click('[data-ask="shared"] .answer.yes');
+  check('consent asked', await E.until(`!!document.querySelector('[data-ask="tell"] .answer.yes')`, 60000));
   await E.shot('elder-consent');
-  await E.click('.answer.yes');
+  await E.click('[data-ask="tell"] .answer.yes');
   check('elder: alert delivered (live to family)', await E.until(`!!document.querySelector('.alert-card.status.ok')`, 20000));
+  check('elder: four golden-hour steps on screen', await E.until(`document.querySelectorAll('.golden-card li').length===4`, 30000));
+  check('...the family is named, and 1930 is in the steps', await E.js(`(()=>{const t=document.querySelector('.golden-card').textContent; return t.includes('Priya') && t.includes('1930')})()`));
   await E.shot('elder-sent');
 
   // ---- Family: live alert arrives
   check('family: live toast / banner for the alert', await F.until(`!!document.querySelector('.urgent')`, 15000));
+  check('...it says money may be at risk', await F.until(`!!document.querySelector('.urgent.money') && document.querySelector('.urgent.money').textContent.includes('money may be at risk')`, 8000));
   await F.shot('fam-alert-banner');
   await F.click('.urgent');
   check('family: alert detail opens', await F.until(`!!document.querySelector('.risk-hero')`, 8000));
+  check('family: the money-at-risk steps are on top', await F.until(`document.querySelectorAll('.money-risk li').length===3`, 8000));
   check('alert shows the elder’s own Tamil words', await F.until(`(document.querySelector('.quote')||{}).textContent?.includes('போலீஸ்')`, 8000));
   check('1930 call button does not dial in the demo', await F.js(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('does not dial') && b.disabled)`));
-  await F.clickText('button', 'Prepare the complaint');
-  check('1930 complaint draft generated', await F.until(`(document.querySelector('.report-text')||{}).textContent?.includes('Category:')`, 8000));
+  // Golden hour: the complaint is written without anyone asking for it.
+  check('1930 complaint draft ready by itself, marked URGENT', await F.until(`(document.querySelector('.report-text')||{}).textContent?.startsWith('URGENT')`, 8000));
   await F.shot('fam-alert-detail');
 
   // Family replies; elder hears it
   await F.js(`document.querySelector('.chip').click()`);
   check('family reply sent', await F.until(`document.body.textContent.includes('hearing it now') || document.body.textContent.includes('will hear it')`, 8000));
-  check('elder phone shows the family message', await E.until(`!!document.querySelector('.family-message')`, 15000));
+  // Shown once the check has finished speaking (the golden-hour steps take a little while).
+  check('elder phone shows the family message', await E.until(`!!document.querySelector('.family-message')`, 60000));
   await E.shot('elder-family-message');
   await E.click('.family-message');
   await E.click('.done-btn');

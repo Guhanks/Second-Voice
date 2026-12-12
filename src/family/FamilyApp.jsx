@@ -78,7 +78,14 @@ export default function FamilyApp() {
     const stop = familyApi.live({
       alert: (a) => {
         refresh();
-        setToast({ kind: a.risk, text: `${RISK[a.risk]?.label || 'Alert'}: ${a.summary || a.reason}`, to: `/family/alert/${a.id}` });
+        setToast({
+          kind: a.risk,
+          money: a.moneyAtRisk === true, // golden hour: a code or app had already gone to the caller
+          text: a.moneyAtRisk
+            ? 'They already gave a code or installed an app. Act in the next hour.'
+            : `${RISK[a.risk]?.label || 'Alert'}: ${a.summary || a.reason}`,
+          to: `/family/alert/${a.id}`,
+        });
       },
       checkin: (c) => {
         refresh();
@@ -268,7 +275,7 @@ export default function FamilyApp() {
         <div className="toast">
           <button
             type="button"
-            className={`urgent ${toast.kind === 'scam' ? '' : 'amber'}`}
+            className={`urgent ${toast.kind === 'scam' ? '' : 'amber'} ${toast.money ? 'money' : ''}`}
             onClick={() => {
               setToast(null);
               nav(toast.to);
@@ -276,7 +283,9 @@ export default function FamilyApp() {
           >
             <Icon name={toast.kind === 'scam' ? 'stop' : 'alert'} size={30} />
             <span className="grow">
-              <strong>{toast.title || `${state.household.elderName} needs a look`}</strong>
+              <strong>
+                {toast.money ? `🚨 ${state.household.elderName}: money may be at risk` : toast.title || `${state.household.elderName} needs a look`}
+              </strong>
               {toast.text}
             </span>
           </button>

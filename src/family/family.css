@@ -786,9 +786,58 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .urgent {
+  .urgent,
+  .money-risk {
     animation: none;
   }
+}
+
+/* Golden hour: a code, PIN or app had already gone to the caller. */
+.urgent.money {
+  animation-duration: 1s;
+  outline: 3px solid #ffd2d7;
+  outline-offset: -6px;
+}
+.money-risk {
+  background: #fff1f2;
+  border: 2.5px solid var(--f-scam);
+  border-radius: var(--f-radius);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  color: #5c0a14;
+  animation: f-ring 1.6s ease-in-out infinite;
+}
+.money-risk strong {
+  display: block;
+  font-size: 17px;
+  color: var(--f-scam);
+}
+.money-risk p {
+  margin: 6px 0 8px;
+}
+.money-risk ol {
+  margin: 0;
+  padding-inline-start: 22px;
+  font-weight: 700;
+}
+.money-risk li + li {
+  margin-top: 4px;
+}
+@keyframes f-ring {
+  50% {
+    box-shadow: 0 0 0 6px rgba(200, 16, 46, 0.18);
+  }
+}
+.money-chip {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--f-scam);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  vertical-align: middle;
 }
 
 /* Enrolled through a partner (bank, care home...) */

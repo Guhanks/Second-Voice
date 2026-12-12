@@ -48,6 +48,9 @@ const FLAGGED_PER_WEEK = {
   remote_access_app: [1, 1, 1, 1],
 };
 
+// Scams where a code, PIN or app can already have gone to the caller (golden hour).
+const MONEY_TYPES = new Set(['digital_arrest', 'fake_kyc', 'otp_upi_pin', 'remote_access_app', 'refund_cashback']);
+
 // [families who reported it, scam type]
 const DEMO_NUMBERS = [
   [9, 'digital_arrest'], [7, 'digital_arrest'], [6, 'fake_kyc'], [5, 'parcel_drugs'], [4, 'digital_arrest'],
@@ -129,16 +132,25 @@ export function createDemoOrg() {
     const insertReply = db.prepare(
       'INSERT INTO replies (id, alert_id, household_id, member_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     );
+    // Golden hour: now and then a code or an app had already gone to the caller.
+    const insertAtRisk = db.prepare(
+      "INSERT INTO events (household_id, type, created_at, risk, language, source, scam_type) VALUES (?, 'at_risk', ?, 'scam', ?, ?, ?)",
+    );
+    const markUrgent = db.prepare('UPDATE alerts SET urgent = 1 WHERE id = ?');
     const weekStart = (w) => t - (4 - w) * 7 * DAY;
     const check = (h, at, risk, type) => {
       // About a third of the scams were caught by Call Guard while the call was still on.
       const source = risk === 'scam' && rand() < 0.35 ? 'guard' : 'demo';
       insertCheck.run(h.id, at, risk, h.lang, source, Math.round(between(1900, 5200)), type);
+      // No rand() here, so every other demo number stays the same as before.
+      const atRisk = risk === 'scam' && MONEY_TYPES.has(type) && Math.floor(at / 1000) % 5 === 0;
+      if (atRisk) insertAtRisk.run(h.id, at + 30000, h.lang, source, type);
       if (risk !== 'scam' || rand() > 0.45) return;
       // The elder said "yes, tell my family": an alert, usually answered within minutes.
       const alertId = newId('al');
       const fresh = t - at < 6 * HOUR;
       insertAlert.run(alertId, h.id, at + 20000, risk, type, h.lang, fresh ? 'new' : 'resolved', fresh ? null : at + 4 * MIN);
+      if (atRisk) markUrgent.run(alertId);
       if (!fresh && rand() < 0.85) {
         const member = db.prepare('SELECT id FROM members WHERE household_id = ?').get(h.id).id;
         insertReply.run(newId('rep'), alertId, h.id, member, 'Demo reply', at + between(2, 14) * MIN);

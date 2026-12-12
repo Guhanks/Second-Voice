@@ -254,6 +254,8 @@ const publicAlert = (a, replies = []) => ({
   language: a.language,
   status: a.status,
   live: a.source === 'guard', // heard by Call Guard while the call was still on
+  moneyAtRisk: a.urgent === 1, // the elder said a code, PIN or app had already gone to the caller
+  helpline: a.source === 'ivr', // the elder called the (simulated) phone helpline
   replies: replies.map((r) => ({ id: r.id, text: r.text, by: r.name, createdAt: r.created_at })),
 });
 
@@ -308,14 +310,14 @@ export function familyState(member) {
 // ---------- Alerts and replies ---------------------------------------------------
 
 /** The elder said "yes, tell my family": store the alert (with their words). */
-export function recordAlert(device, body) {
+export function recordAlert(device, body, channel = null) {
   const v = body?.verdict || {};
   const risk = ['scam', 'suspicious', 'safe'].includes(v.risk) ? v.risk : 'suspicious';
   const id = newId('al');
   getDb()
     .prepare(
-      `INSERT INTO alerts (id, household_id, device_id, created_at, risk, scam_type, reason, summary, transcript, language, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO alerts (id, household_id, device_id, created_at, risk, scam_type, reason, summary, transcript, language, source, urgent)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -328,7 +330,8 @@ export function recordAlert(device, body) {
       str(v.summary, 600),
       str(body?.transcript, 2000),
       isLang(body?.language) ? body.language : '',
-      body?.live === true ? 'guard' : null,
+      body?.live === true ? 'guard' : channel === 'ivr' ? 'ivr' : null,
+      body?.moneyAtRisk === true ? 1 : 0,
     );
   return getAlert(device.household_id, id);
 }
@@ -410,6 +413,7 @@ export function recordCheck(device, body) {
     scamType: SCAM_TYPES.includes(body?.scamType) ? body.scamType : null,
     language: isLang(body?.language) ? body.language : null,
     live: body?.source === 'guard', // Call Guard: caught while the call was still on
+    helpline: body?.source === 'ivr', // the phone helpline (simulator)
   };
   getDb()
     .prepare(
@@ -426,6 +430,26 @@ export function recordCheck(device, body) {
       ev.scamType,
     );
   publishToOrg(device?.household_id, 'check', ev);
+  return { ok: true };
+}
+
+/**
+ * Golden hour: after a scam verdict the elder said a code, PIN, bank details or an
+ * app had already gone to the caller. Anonymous, like recordCheck: the kind of
+ * scam only, for the partner's "money at risk" count. Never the words.
+ */
+export function recordAtRisk(device, body) {
+  const ev = {
+    at: now(),
+    scamType: SCAM_TYPES.includes(body?.scamType) ? body.scamType : null,
+    language: isLang(body?.language) ? body.language : null,
+    live: body?.source === 'guard',
+    helpline: body?.source === 'ivr',
+  };
+  getDb()
+    .prepare("INSERT INTO events (household_id, type, created_at, risk, language, source, scam_type) VALUES (?, 'at_risk', ?, 'scam', ?, ?, ?)")
+    .run(device?.household_id || null, ev.at, ev.language, str(body?.source, 20) || null, ev.scamType);
+  publishToOrg(device?.household_id, 'atRisk', ev);
   return { ok: true };
 }
 

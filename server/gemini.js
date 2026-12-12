@@ -42,7 +42,7 @@ export const fail = (status, error) => ({ status, body: { error } });
  * @param {number} o.laterTimeoutMs time for each fallback model (the whole call ends after first + later)
  * @param {number} [o.hedgeMs]      ask the next model too if no answer by then (0 = never)
  * @param {string} o.tag            label for logs
- * @returns {Promise<{status:number, body:object}>} body includes `model` on success
+ * @returns {Promise<{status:number, body:object}>} body includes `model` on success, and `race` always
  */
 // Token counts of recent calls (in-memory, last 200), for the cost-per-check
 // numbers in `npm run eval`. Never sent to clients.
@@ -81,7 +81,15 @@ export async function generateJson({
   const benched = (m) => benchUntil.get(m) > Date.now();
   const pool = ready.length ? ready : all;
   const queue = [...pool.filter((m) => !benched(m)), ...pool.filter(benched)];
-  const deadline = Date.now() + firstTimeoutMs + laterTimeoutMs;
+  const t0 = Date.now();
+  const deadline = t0 + firstTimeoutMs + laterTimeoutMs;
+
+  // The race, for the tech trace (/app?debug=1): every model asked, why (first, hedge,
+  // or fallback after a failure), when, for how long, and how it ended. Returned with
+  // failures too, so the phone can show why it fell back to its own questions.
+  const attempts = [];
+  const skipped = all.filter((m) => !pool.includes(m)).map((model) => ({ model, outcome: 'resting' }));
+  const raceOf = () => ({ ms: Date.now() - t0, hedgeMs, attempts: attempts.map((a) => ({ ...a })), skipped });
 
   // Hedged requests: if a model hasn't answered after `hedgeMs` (a slow or
   // overloaded free-tier model), the next model is asked in parallel and the first
@@ -95,18 +103,20 @@ export async function generateJson({
     let done = false;
     let noMore = false; // a "won't help to try another model" error came back: start nothing new
     let hedge = null;
-    const running = new Map(); // AbortController -> model
+    const running = new Map(); // AbortController -> its attempt
     const finish = (out) => {
       if (done) return;
       done = true;
       clearTimeout(hedge);
-      for (const [ctl, m] of running) {
-        if (out.status === 200 && m !== out.body.model) bench(m); // overtaken: too slow right now
+      for (const [ctl, a] of running) {
+        if (out.status === 200 && a.model !== out.body.model) bench(a.model); // overtaken: too slow right now
+        a.ms = Date.now() - t0 - a.startMs;
+        a.outcome = 'cancelled';
         ctl.abort(); // the slower request is no longer needed
       }
-      resolve(out);
+      resolve({ ...out, body: { ...out.body, race: raceOf() } });
     };
-    const launch = () => {
+    const launch = (why) => {
       if (done) return;
       const left = deadline - Date.now();
       if (noMore || !queue.length || left < 1000) {
@@ -115,14 +125,21 @@ export async function generateJson({
       }
       const model = queue.shift();
       const ctl = new AbortController();
-      running.set(ctl, model);
-      inflight += 1;
       const timeoutMs = Math.min(started++ ? laterTimeoutMs : firstTimeoutMs, left);
+      const a = { model, why, startMs: Date.now() - t0, timeoutMs };
+      attempts.push(a);
+      running.set(ctl, a);
+      inflight += 1;
       callModel({ model, key, system, parts, schema, validate, timeoutMs, signal: ctl.signal }).then((out) => {
         inflight -= 1;
         running.delete(ctl);
         if (done) return;
-        if (out.status === 200) return finish({ status: 200, body: { ...out.body, model } });
+        a.ms = Date.now() - t0 - a.startMs;
+        // A timeout and a network failure look the same to fetch; the clock tells them apart.
+        a.outcome =
+          out.status === 200 ? 'won' : out.body.error === 'upstream_unreachable' && a.ms >= timeoutMs - 250 ? 'timeout' : out.body.error;
+        // model, tokens and how many models were asked: shown under "How Second Voice decided".
+        if (out.status === 200) return finish({ status: 200, body: { ...out.body, model, tokens: out.usage, asked: started } });
         last = out;
         if (out.body.error === 'rate_limited') coolUntil.set(model, Date.now() + (out.retryMs || 60000));
         if (out.body.error === 'overloaded' || out.body.error === 'upstream_unreachable') bench(model);
@@ -135,18 +152,18 @@ export async function generateJson({
           return;
         }
         console.warn(`${tag}: ${model} -> ${out.body.error}, trying next model`);
-        launch();
+        launch('fallback');
       });
       clearTimeout(hedge);
       if (hedgeMs > 0 && queue.length)
         hedge = setTimeout(() => {
           if (!done && inflight < 2) {
             console.warn(`${tag}: ${model} slow after ${hedgeMs} ms, asking ${queue[0]} too`);
-            launch();
+            launch('hedge');
           }
         }, hedgeMs);
     };
-    launch();
+    launch('first');
   });
 }
 
@@ -227,5 +244,7 @@ async function callModel({ model, key, system, parts, schema, validate, timeoutM
     return fail(502, 'bad_output');
   }
   if (!v || typeof v !== 'object' || (validate && !validate(v))) return fail(502, 'bad_output');
-  return { status: 200, body: v };
+  const meta = data?.usageMetadata;
+  const usage = meta ? { in: meta.promptTokenCount || 0, out: (meta.candidatesTokenCount || 0) + (meta.thoughtsTokenCount || 0) } : null;
+  return { status: 200, body: v, usage };
 }

@@ -8,9 +8,18 @@ import { deviceToken } from './deviceApi.js';
 // The server tries up to 3 models at 8 s each; after that the offline check answers.
 const ANALYZE_TIMEOUT_MS = 26000;
 
-function offlineVerdict(kw, lang) {
+/** A paired phone's token, so a number said in the call is checked against its own demo network. */
+const authHeaders = (headers) => {
+  const token = deviceToken();
+  return token ? { ...headers, authorization: `Bearer ${token}` } : headers;
+};
+
+function offlineVerdict(kw, lang, aiError = null) {
   const strong = kw.score >= 3;
   return {
+    kw: { score: kw.score, hits: kw.hits.slice(0, 8), applied: false }, // tech trace (?debug=1)
+    aiError, // why the AI didn't answer: { error, race } for the tech trace
+
     risk: strong ? 'scam' : 'suspicious',
     scam_type: 'other',
     reason: kw.hits.length
@@ -32,18 +41,23 @@ export async function analyseTranscript(transcript, lang, signal) {
   const onAbort = () => ctl.abort();
   signal?.addEventListener('abort', onAbort);
   const timer = setTimeout(() => ctl.abort(), ANALYZE_TIMEOUT_MS);
+  let aiError = null;
   try {
     const res = await fetch('/api/analyze', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ transcript, lang }),
       signal: ctl.signal,
     });
-    if (!res.ok) throw new Error(`analyze ${res.status}`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      aiError = { error: body.error || `http_${res.status}`, race: body.race };
+      throw new Error(`analyze ${res.status}`);
+    }
     return applyKeywordFloor(await res.json(), transcript, lang, 'llm');
   } catch (err) {
     if (signal?.aborted) throw err;
-    return offlineVerdict(kw, lang);
+    return offlineVerdict(kw, lang, aiError || { error: ctl.signal.aborted ? 'phone_timeout' : 'network' });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -54,9 +68,12 @@ export async function analyseTranscript(transcript, lang, signal) {
 export function applyKeywordFloor(v, transcript, lang, source) {
   const kw = keywordCheck(transcript);
   const replyLang = isLang(v.reply_language) ? v.reply_language : lang;
-  if (v.risk === 'safe' && kw.score >= 3) {
+  const applied = v.risk === 'safe' && kw.score >= 3;
+  const trace = { score: kw.score, hits: kw.hits.slice(0, 8), applied }; // tech trace (?debug=1)
+  if (applied) {
     return {
       ...v,
+      kw: trace,
       risk: 'suspicious',
       reason: `${v.reason} (Raised to suspicious: high-risk words heard: ${kw.hits.slice(0, 4).join(', ')}.)`,
       spoken_reply: t(replyLang, 'fbSuspicious'),
@@ -64,7 +81,7 @@ export function applyKeywordFloor(v, transcript, lang, source) {
       source: `${source}+floor`,
     };
   }
-  return { ...v, reply_language: replyLang, source };
+  return { ...v, kw: trace, reply_language: replyLang, source };
 }
 
 // ---------- Recorded voice -> Gemini (/api/listen) ------------------------------
@@ -104,18 +121,24 @@ export async function listenAudio(wav, { mode = 'describe', lang, question, cont
   if (lang) qs.set('lang', lang);
   if (question) qs.set('q', question.slice(0, 300));
   if (context) qs.set('ctx', context.slice(0, 600)); // Call Guard: notes on the call so far
+  const t0 = performance.now();
+  // For the tech trace (?debug=1): how big the audio was and how long the round trip took.
+  const sent = { audioBytes: wav.size ?? wav.byteLength ?? wav.length };
   try {
     const res = await fetch(`/api/listen?${qs}`, {
       method: 'POST',
-      headers: { 'content-type': 'audio/wav' },
+      headers: authHeaders({ 'content-type': 'audio/wav' }),
       body: wav,
       signal: ctl.signal,
     });
     const body = await res.json().catch(() => ({}));
-    return res.ok ? { ok: true, body } : { ok: false, status: res.status, error: body.error || 'error' };
+    const roundTripMs = Math.round(performance.now() - t0);
+    return res.ok
+      ? { ok: true, body, ...sent, roundTripMs }
+      : { ok: false, status: res.status, error: body.error || 'error', race: body.race, ...sent, roundTripMs };
   } catch (err) {
     if (signal?.aborted) throw err;
-    return { ok: false, error: 'network' };
+    return { ok: false, error: ctl.signal.aborted ? 'phone_timeout' : 'network', ...sent, roundTripMs: Math.round(performance.now() - t0) };
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -128,7 +151,7 @@ export async function listenAudio(wav, { mode = 'describe', lang, question, cont
  * the optional Telegram bot. WhatsApp/SMS links are the always-free fallback.
  * Returns { ok, error?, text, waLink?, smsLink? }
  */
-export async function sendAlert({ settings, verdict, transcript, language }) {
+export async function sendAlert({ settings, verdict, transcript, language, moneyAtRisk = false }) {
   const payload = {
     verdict: {
       risk: verdict.risk,
@@ -139,6 +162,7 @@ export async function sendAlert({ settings, verdict, transcript, language }) {
     transcript: transcript || '',
     language,
     live: verdict.live === true, // Call Guard: heard during the call
+    moneyAtRisk: moneyAtRisk === true, // golden hour: a code, PIN or app had already gone to the caller
     chatId: settings.chatId?.trim() || undefined,
     elderName: settings.elderName,
   };
@@ -149,6 +173,7 @@ export async function sendAlert({ settings, verdict, transcript, language }) {
     reason: verdict.reason,
     summary: verdict.summary,
     transcript,
+    moneyAtRisk,
   });
   let digits = (settings.phone || '').replace(/\D/g, '');
   if (digits.length === 10) digits = `91${digits}`;

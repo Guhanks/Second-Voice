@@ -47,7 +47,9 @@ registerProcessor('sv-capture', SvCapture);`;
  * Resolves (never rejects) with { status, wav?, ms } where status is
  * 'ok' | 'nospeech' | 'denied' | 'unsupported' | 'error' | 'aborted'.
  */
-export async function record({ signal, silenceMs = 3000, maxWaitMs = 20000, maxTotalMs = 60000, onLevel, onSpeech } = {}) {
+// done: an AbortSignal for "I'm done" (tapped): stop now and keep what was said, instead of
+// waiting for silence that a loud room may never give.
+export async function record({ signal, done, silenceMs = 3000, maxWaitMs = 20000, maxTotalMs = 60000, onLevel, onSpeech } = {}) {
   if (!recorderSupported()) return { status: 'unsupported' };
   if (signal?.aborted) return { status: 'aborted' };
 
@@ -113,6 +115,7 @@ export async function record({ signal, silenceMs = 3000, maxWaitMs = 20000, maxT
     };
     const onAbort = () => finish('aborted');
     signal?.addEventListener('abort', onAbort, { once: true });
+    done?.addEventListener('abort', () => finish(vad.heard ? 'ok' : 'nospeech'), { once: true });
 
     const onFrame = (frame) => {
       if (settled) return;

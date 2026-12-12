@@ -1,0 +1,233 @@
+/* Feature-phone helpline simulator (/ivr): a basic keypad phone beside a notes panel. */
+.ivr-page {
+  min-height: 100vh;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 36px;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 20px;
+  background: radial-gradient(circle at 30% 20%, #1d2a48, #0a0f1c 70%);
+  color: #fff;
+  font-size: 16px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.ivr-phone {
+  width: 290px;
+  padding: 22px 20px 26px;
+  border-radius: 46px 46px 56px 56px;
+  background: linear-gradient(160deg, #3a3f4a, #1b1e24);
+  box-shadow:
+    0 30px 60px rgba(0, 0, 0, 0.55),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
+.ivr-speaker {
+  width: 70px;
+  height: 6px;
+  margin: 0 auto 16px;
+  border-radius: 6px;
+  background: #0d0f13;
+}
+.ivr-lcd {
+  position: relative;
+  min-height: 150px;
+  padding: 10px 12px 14px;
+  border-radius: 10px;
+  background: #b9c8a5;
+  color: #1c2614;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35);
+  font-family: 'Courier New', ui-monospace, monospace;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.ivr-lcd.verdict,
+.ivr-lcd.steps {
+  background: #d9b3a8;
+}
+.ivr-lcd-bar {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.8;
+}
+.ivr-lcd-title {
+  font-size: 18px;
+  line-height: 1.25;
+}
+.ivr-lcd-line {
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ivr-rec {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #a3001b;
+  animation: ivr-blink 1s steps(2) infinite;
+}
+@keyframes ivr-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.ivr-calls {
+  display: flex;
+  justify-content: space-between;
+  margin: 18px 6px 12px;
+}
+.ivr-call,
+.ivr-end {
+  width: 86px;
+  height: 44px;
+  border: 0;
+  border-radius: 22px;
+  font-size: 22px;
+  cursor: pointer;
+  color: #fff;
+}
+.ivr-call {
+  background: #1f9d55;
+}
+.ivr-end {
+  background: #c8102e;
+}
+.ivr-end span {
+  display: inline-block;
+  transform: rotate(135deg); /* the hang-up handset */
+}
+.ivr-call:disabled,
+.ivr-end:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.ivr-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.ivr-key {
+  height: 52px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #4a505c, #2c3038);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  box-shadow: 0 3px 0 #111318;
+}
+.ivr-key:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #111318;
+}
+.ivr-key b {
+  font-size: 22px;
+}
+.ivr-key small {
+  font-size: 10px;
+  letter-spacing: 1px;
+  opacity: 0.7;
+  min-height: 11px;
+}
+.ivr-key:focus-visible,
+.ivr-call:focus-visible,
+.ivr-end:focus-visible {
+  outline: 3px solid #ffc83d;
+  outline-offset: 2px;
+}
+
+.ivr-side {
+  width: min(480px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ivr-note {
+  background: #fff;
+  color: #1b2333;
+  border-radius: 20px;
+  padding: 22px 24px;
+  max-width: 480px;
+}
+.ivr-note h1 {
+  margin: 8px 0 10px;
+  font-size: 24px;
+}
+.ivr-note p {
+  margin: 0 0 10px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #3d4656;
+}
+.ivr-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff3cd;
+  color: #6b4e00;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ivr-caller {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 8px;
+  font-weight: 700;
+}
+.ivr-caller select {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #c9d0dc;
+}
+.ivr-hint {
+  font-size: 14px;
+}
+.ivr-link {
+  color: #1b4fd1;
+  font-weight: 700;
+}
+.ivr-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ivr-log li {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border-left: 4px solid #6c7a96;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.ivr-log li.scam {
+  border-left-color: #e5383b;
+}
+.ivr-log li.suspicious,
+.ivr-log li.warn {
+  border-left-color: #f59f00;
+}
+.ivr-log li.safe {
+  border-left-color: #51cf66;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ivr-rec {
+    animation: none;
+  }
+}

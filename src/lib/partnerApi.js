@@ -24,6 +24,11 @@ export const partnerApi = {
   /** Speak a fixed warning about this scam type on every enrolled elder's phone. */
   warn: (scamType) => call('/api/partner/warn', { method: 'POST', body: { scamType } }),
   live: (handlers) => liveEvents('/api/partner/events', handlers, partnerToken),
+  // Feature-phone helpline simulator (/ivr), demo partners only.
+  ivrCallers: () => call('/api/partner/ivr/callers'),
+  ivrCheck: (body) => call('/api/partner/ivr/check', { method: 'POST', body }).catch(() => {}),
+  ivrAtRisk: (body) => call('/api/partner/ivr/at-risk', { method: 'POST', body }).catch(() => {}),
+  ivrAlert: (body) => call('/api/partner/ivr/alert', { method: 'POST', body, timeoutMs: 20000 }),
 };
 
 export const ORG_KINDS = {

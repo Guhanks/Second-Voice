@@ -1,6 +1,7 @@
 // The whole voice flow as one readable async function.
 //
 //  hear ─▶ (language + verdict) ─▶ speak verdict ─▶ consent ─▶ family alert ─▶ trusted voice
+//     │ scam: "already gave a code or an app?" yes ─▶ urgent alert ─▶ golden-hour steps
 //     │ fail once: "please tell me once more" (never more than once)
 //     └ fail twice / no mic: three yes/no questions ─▶ verdict without a transcript
 //
@@ -36,7 +37,7 @@ async function useCloudSpeech() {
   return recorderSupported() && (await cloudSpeechAvailable());
 }
 
-const VERDICT_FIELDS = ['risk', 'scam_type', 'reason', 'summary', 'spoken_reply', 'reply_language', 'model'];
+const VERDICT_FIELDS = ['risk', 'scam_type', 'reason', 'summary', 'spoken_reply', 'reply_language', 'model', 'tokens', 'asked', 'rules', 'trace'];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 
 /**
@@ -88,6 +89,8 @@ export async function runSession(io, { settings, demoCase }) {
   let transcript = null;
   let heard = null; // the /api/listen result: transcript + language + verdict in one
   let checkStarted = 0;
+  // Tech trace (?debug=1): the recording that was judged, and every AI try that failed first.
+  const pipeline = { tries: [] };
   if (demoCase) {
     io.show({ mode: 'listen', caption: t(lang, 'listening') });
     const words = demoCase.transcript.split(' ');
@@ -112,15 +115,21 @@ export async function runSession(io, { settings, demoCase }) {
       io.show({ mode: 'listen', caption: t(lang, 'listening'), interim: '' });
 
       if (await useCloudSpeech()) {
-        // Main engine: our own recording -> Gemini hears it.
+        // Main engine: our own recording -> Gemini hears it. "I'm done" ends it at once.
+        const done = new AbortController();
+        io.onDoneSpeaking?.(() => done.abort());
+        io.show({ canFinish: true });
         const rec = await record({
           signal,
+          done: done.signal,
           silenceMs: 3000,
           maxWaitMs: 20000,
           maxTotalMs: 60000,
           onLevel: io.level,
           onSpeech: io.activity,
         });
+        io.show({ canFinish: false });
+        io.onDoneSpeaking?.(null);
         if (signal.aborted) return;
         if (rec.status === 'nospeech') {
           if (!nudged) {
@@ -140,10 +149,13 @@ export async function runSession(io, { settings, demoCase }) {
         checkStarted = performance.now();
         const r = await withPatience(io, lang, listenAudio(rec.wav, { mode: 'describe', lang, signal }));
         if (signal.aborted) return;
+        const sent = { speechMs: rec.ms, audioBytes: r.audioBytes, roundTripMs: r.roundTripMs };
         if (r.ok && r.body.clarity === 'clear' && r.body.transcript?.trim().length >= 2) {
           heard = r.body;
+          Object.assign(pipeline, sent);
           break;
         }
+        pipeline.tries.push({ ...sent, error: r.ok ? 'unclear' : r.error, race: r.ok ? r.body.trace?.race : r.race });
         if (!r.ok) {
           markCloudSpeechDown(); // next attempt uses the browser recogniser
           releaseMic();
@@ -208,6 +220,9 @@ export async function runSession(io, { settings, demoCase }) {
     verdict = await interrogate(io, lang);
   }
   if (signal.aborted || !verdict) return;
+  // For "How Second Voice decided": seconds from the end of speaking to the answer.
+  if (checkStarted) verdict = { ...verdict, latencyMs: Math.round(performance.now() - checkStarted) };
+  if (!demoCase) verdict = { ...verdict, pipeline };
 
   // Anonymous impact numbers: verdict, language, seconds to answer. Never the words.
   if (!demoCase)
@@ -233,36 +248,61 @@ export async function runSession(io, { settings, demoCase }) {
 }
 
 /**
- * After the verdict has been spoken: offer to tell the family (only on a clear
- * yes), then the family's recorded voice for a scam, then "press the button
- * whenever you need me". Shared by the normal check and Call Guard.
+ * After the verdict has been spoken: on a scam, ask whether a code, PIN or app has
+ * already gone to the caller (golden hour); offer to tell the family (only on a
+ * clear yes); then the golden-hour steps, or the family's recorded voice for a
+ * scam; then "press the button whenever you need me". Shared by the normal check
+ * and Call Guard.
  */
 export async function afterVerdict(io, { settings, verdict, transcript, lang, demoCase = null, checkId }) {
   const { signal } = io;
   const say = (text) => io.say(text, lang);
   const name = settings.contactName?.trim() || (demoCase ? 'Priya' : '');
-  // 3. Family alert, only on spoken (or tapped) consent -----------------------
+  // Call Guard: the call may still be on speaker, so only a tap answers. A caller
+  // saying "no, don't tell anyone" must not be able to stop the family alert.
+  const buttonsOnly = verdict.live === true;
+
+  // 3a. Golden hour: has a code, PIN or app already gone to the caller? ---------
+  let atRisk = false;
+  if (verdict.risk === 'scam') {
+    atRisk = (await askYesNo(io, lang, t(lang, 'askShared'), { buttonsOnly, key: 'shared' })) === 'yes';
+    if (signal.aborted) return;
+    if (atRisk) {
+      io.setVerdict({ ...verdict, atRisk: true }); // for "How Second Voice decided"
+      if (checkId) updateCheck(checkId, { atRisk: true });
+      // Anonymous, like reportCheck: the kind of scam only, for the partner's count.
+      if (!demoCase) io.reportAtRisk?.({ scamType: verdict.scam_type, language: lang, source: verdict.source });
+      // Fetch every step now: the last one switches the internet off.
+      for (const key of ['gh1', 'gh2', 'gh3', 'ghAlone']) io.prefetch(t(lang, key), lang);
+      if (name) io.prefetch(t(lang, 'ghFamily', { name }), lang);
+    }
+  }
+
+  // 3b. Family alert, only on spoken (or tapped) consent -----------------------
   let heardFamily = false;
+  let familyTold = false;
   if (name && verdict.risk !== 'safe') {
-    // Call Guard: the call may still be on speaker, so only a tap answers. A caller
-    // saying "no, don't tell anyone" must not be able to stop the family alert.
-    const answer = await askYesNo(io, lang, t(lang, 'askTell', { name }), { buttonsOnly: verdict.live === true });
+    const question = t(lang, atRisk ? 'askTellUrgent' : 'askTell', { name });
+    const answer = await askYesNo(io, lang, question, { buttonsOnly, key: 'tell' });
     if (signal.aborted) return;
     if (answer === 'yes') {
       io.setAlert({ status: 'sending' });
-      const res = await sendAlert({ settings, verdict, transcript, language: lang });
+      const res = await sendAlert({ settings, verdict, transcript, language: lang, moneyAtRisk: atRisk });
       if (signal.aborted) return;
       const sent = t(lang, 'sent', { name });
       const notSent = t(lang, 'notSent', { name });
       if (res.ok) {
+        familyTold = true;
         io.setAlert({ status: 'sent', message: sent });
         if (checkId) updateCheck(checkId, { alerted: true });
         markAlertSent();
         await say(sent);
         // Paired phones get family replies live from the Family app (App.jsx).
         // Unpaired phones using the optional Telegram bot wait here for a voice/text reply.
-        if (!demoCase && !io.paired) heardFamily = await awaitFamilyReply(io, settings, lang, name);
+        // Not when money is at risk: the steps below can't wait a minute.
+        if (!demoCase && !io.paired && !atRisk) heardFamily = await awaitFamilyReply(io, settings, lang, name);
       } else if (demoCase && res.error === 'not_configured') {
+        familyTold = true;
         io.setAlert({ status: 'demo', text: res.text, message: sent });
         await say(sent);
       } else {
@@ -273,14 +313,28 @@ export async function afterVerdict(io, { settings, verdict, transcript, lang, de
   }
   if (signal.aborted) return;
 
+  // 3c. Golden-hour steps. "With {name}" only when the family really was told;
+  // "switch off the internet" last, once the alert has gone and every step is fetched.
+  if (atRisk) {
+    const told = familyTold ? t(lang, 'ghFamily', { name }) : t(lang, 'ghAlone');
+    const steps = [t(lang, 'gh1'), t(lang, 'gh2'), told, t(lang, 'gh3')];
+    io.show({ golden: { title: t(lang, 'ghTitle'), steps, lang } });
+    for (const step of steps) {
+      await say(step);
+      if (signal.aborted) return;
+    }
+  }
+
   // 4. Trusted Voice ------------------------------------------------------------
   // Recorded by the family in their app (paired phone), or in Setup on this phone.
   const hasVoice = io.hasTrustedVoice ? await io.hasTrustedVoice() : !!(await loadVoice());
   // Skipped when the family already answered live: their fresh voice beats the recording.
-  if (!heardFamily && verdict.risk === 'scam' && settings.contactName?.trim() && hasVoice) {
+  // Skipped when money is at risk: the steps matter more than comfort right now.
+  if (!heardFamily && !atRisk && verdict.risk === 'scam' && settings.contactName?.trim() && hasVoice) {
     // After Call Guard the call may still be on speaker: a tap, not the open mic.
     const answer = await askYesNo(io, lang, t(lang, 'askVoice', { name: settings.contactName.trim() }), {
-      buttonsOnly: verdict.live === true,
+      buttonsOnly,
+      key: 'voice',
     });
     if (answer === 'yes' && !signal.aborted) {
       io.show({ playingVoice: true });
@@ -325,12 +379,13 @@ async function awaitFamilyReply(io, settings, lang, name) {
  * Speak a question and take the first answer from voice OR the big Yes/No buttons.
  * The question is re-asked once if the spoken answer is unclear.
  * buttonsOnly: the mic stays off (Call Guard: the caller may still be on speaker).
+ * key: which question is on screen (data-ask), for tests.
  * @returns {Promise<'yes'|'no'|null>}
  */
-async function askYesNo(io, lang, question, { buttonsOnly = false } = {}) {
+async function askYesNo(io, lang, question, { buttonsOnly = false, key = '' } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (io.signal.aborted) return null;
-    io.show({ caption: question, interim: '' });
+    io.show({ caption: question, interim: '', ask: key });
     const button = io.waitButton({ tapOnly: buttonsOnly });
     // With the mic off, say so: "Shall I tell Priya? Tap Yes or No."
     await io.say(buttonsOnly ? `${question} ${t(lang, 'tapYesNo')}` : question, lang);
@@ -363,12 +418,12 @@ async function askYesNo(io, lang, question, { buttonsOnly = false } = {}) {
     io.signal.removeEventListener('abort', onAbort);
     if (answer) {
       io.clearButton();
-      io.show({ caption: '', interim: '' });
+      io.show({ caption: '', interim: '', ask: '' });
       return answer;
     }
   }
   io.clearButton();
-  io.show({ caption: '', interim: '' });
+  io.show({ caption: '', interim: '', ask: '' });
   return null;
 }
 

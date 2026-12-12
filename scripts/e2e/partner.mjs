@@ -25,7 +25,9 @@ try {
   check('partner sign-up page', await P.until(`!!document.querySelector('.p-onboard h1')`));
   await P.shot('partner-onboarding');
   await P.clickText('button', 'See a demo partner');
-  check('demo partner overview: 5 headline tiles', await P.until(`document.querySelectorAll('.p-tile').length===5`, 30000));
+  check('demo partner overview: 6 headline tiles', await P.until(`document.querySelectorAll('.p-tile').length===6`, 30000));
+  check('golden hour: a "Money at risk" tile with a count', await P.js(`[...document.querySelectorAll('.p-tile')].some(t=>t.textContent.includes('Money at risk') && /[1-9]/.test(t.textContent))`));
+  await P.shot('partner-overview');
   check('40 elders enrolled', await P.js(`document.querySelector('.p-tile .p-tile-value').textContent.trim()==='40'`));
   check('30-day trend chart drawn', await P.js(`document.querySelectorAll('.p-chart svg path').length > 20`));
   await P.shot('partner-overview');
@@ -74,8 +76,11 @@ try {
   // The elder taps the big button and speaks (the WAV plays as the microphone).
   await E.click('.big-btn');
   check('elder gets a verdict by voice', await E.until(`!!document.querySelector('.verdict')`, 120000), await E.js(`document.querySelector('.verdict')?.textContent`));
-  check('elder is asked whether to tell Priya', await E.until(`!!document.querySelector('.answer.yes')`, 60000));
-  await E.click('.answer.yes');
+  // A scam verdict first asks whether a code or app already went (golden hour): "no" here.
+  await E.until(`!!document.querySelector('[data-ask="shared"] .answer.no, [data-ask="tell"] .answer.yes')`, 60000);
+  if (await E.js(`!!document.querySelector('[data-ask="shared"]')`)) await E.click('[data-ask="shared"] .answer.no');
+  check('elder is asked whether to tell Priya', await E.until(`!!document.querySelector('[data-ask="tell"] .answer.yes')`, 60000));
+  await E.click('[data-ask="tell"] .answer.yes');
   check('family alerted', await E.until(`!!document.querySelector('.alert-card.status.ok')`, 20000));
   await E.shot('elder-sent');
 

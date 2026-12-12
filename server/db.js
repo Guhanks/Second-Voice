@@ -166,6 +166,7 @@ const ADDED_COLUMNS = [
   ['events', 'scam_type', 'TEXT'], // for partner trends: the kind of scam, never the words
   ['alerts', 'source', 'TEXT'], // 'guard' when Call Guard heard it live during the call
   ['households', 'guard_speaks', 'INTEGER NOT NULL DEFAULT 1'], // Call Guard may speak to a scam caller
+  ['alerts', 'urgent', 'INTEGER NOT NULL DEFAULT 0'], // money at risk: a code, PIN or app had already gone to the caller
 ];
 
 function migrate(d) {

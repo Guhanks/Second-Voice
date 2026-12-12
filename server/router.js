@@ -39,6 +39,7 @@ import {
   pairDevice,
   publishToOrg,
   recordAlert,
+  recordAtRisk,
   recordCheck,
   removeDevice,
   saveVoice,
@@ -64,6 +65,7 @@ import {
   roster,
 } from './partners.js';
 import { buildReport } from './report.js';
+import { ivrAtRisk, ivrCallers, ivrCheck, ivrHousehold } from './ivr.js';
 import { buildAlertText } from '../src/lib/alertText.js';
 
 export const MAX_JSON_BYTES = 64 * 1024;
@@ -87,24 +89,32 @@ export function health() {
 
 // ---------- Alert: the elder said "yes, tell my family" -----------------------
 
-async function sendAlert({ device, body }) {
+// channel 'ivr': the feature-phone helpline simulator (ivr.js), never from a request body.
+async function sendAlert({ device, body }, channel = null) {
   const verdict = body?.verdict && typeof body.verdict === 'object' ? body.verdict : {};
   // Only strings reach the alert text, whatever a hand-made request sends.
   const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
   const results = { stored: false, push: 0, live: 0, telegram: false };
   let alertRec = null;
   if (device) {
-    alertRec = recordAlert(device, body);
+    alertRec = recordAlert(device, body, channel);
     results.stored = true;
     const profile = deviceProfile(device);
     const label = { scam: 'may be on a SCAM call', suspicious: 'got a suspicious call', safe: 'checked a call' }[alertRec.risk];
     results.live = publish('household', device.household_id, 'alert', alertRec);
-    publishToOrg(device.household_id, 'alert', { at: alertRec.createdAt, risk: alertRec.risk }); // a count, no words
+    publishToOrg(device.household_id, 'alert', { at: alertRec.createdAt, risk: alertRec.risk, moneyAtRisk: alertRec.moneyAtRisk }); // a count, no words
+    // Golden hour: a code, PIN or app had already gone to the caller. Act within the hour.
     const push = await notify({
       householdId: device.household_id,
       payload: {
-        title: `⚠️ ${profile.elderName} ${label}`,
-        body: `${alertRec.summary || alertRec.reason} Tap to call them now.`,
+        title: alertRec.moneyAtRisk
+          ? `🚨 URGENT: ${profile.elderName} may have already given a code or installed an app`
+          : `⚠️ ${profile.elderName} ${label}`,
+        body: `${channel === 'ivr' ? 'Called the helpline. ' : ''}${
+          alertRec.moneyAtRisk
+            ? 'Money may be at risk. Call them now, then the bank and 1930. The complaint draft is ready in the app.'
+            : `${alertRec.summary || alertRec.reason} Tap to call them now.`
+        }`,
         url: `/family/alert/${alertRec.id}`,
         tag: alertRec.id,
       },
@@ -123,6 +133,7 @@ async function sendAlert({ device, body }) {
       summary: s(verdict.summary, 500),
       transcript: s(body?.transcript, 600),
       timestamp: new Date().toISOString(),
+      moneyAtRisk: body?.moneyAtRisk === true,
     });
     results.telegram = t.status === 200;
   }
@@ -134,6 +145,7 @@ async function sendAlert({ device, body }) {
     reason: s(verdict.reason, 300),
     summary: s(verdict.summary, 500),
     transcript: s(body?.transcript, 600),
+    moneyAtRisk: body?.moneyAtRisk === true,
   });
   if (!device && !results.telegram) return { status: 503, body: { error: 'not_configured', text } };
   // Stored, but no family phone is reachable right now: say so honestly.
@@ -158,8 +170,17 @@ const R = (method, path, handler, options = {}) => ({ method, path, handler, ...
 
 const routes = [
   R('GET', '/api/health', () => health()),
-  R('POST', '/api/analyze', ({ body }) => analyze(body), { limit: 'ai' }),
-  R('POST', '/api/listen', ({ raw, query }) => listen({ audio: raw, params: query }), { raw: MAX_AUDIO_BYTES, limit: 'ai' }),
+  // A paired phone may send its token (optional: the check works unpaired); it only
+  // decides which Scam Number Network reports a number said in the call is checked against.
+  R('POST', '/api/analyze', ({ body, device }) => analyze(body, { viewer: device ? deviceViewer(device) : {} }), {
+    auth: 'device?',
+    limit: 'ai',
+  }),
+  R('POST', '/api/listen', ({ raw, query, device }) => listen({ audio: raw, params: query, viewer: device ? deviceViewer(device) : {} }), {
+    auth: 'device?',
+    raw: MAX_AUDIO_BYTES,
+    limit: 'ai',
+  }),
   R('POST', '/api/tts', ({ body }) => tts(body), { limit: 'ai' }),
   // Speech-to-text only (base64 audio in JSON), for clients that want a transcript first.
   R('POST', '/api/transcribe', ({ body }) => transcribe(body), { limit: 'ai', jsonLimit: MAX_AUDIO_B64 + 64 * 1024 }),
@@ -216,6 +237,8 @@ const routes = [
   R('GET', '/api/device/profile', ({ device }) => deviceProfile(device), { auth: 'device' }),
   R('GET', '/api/device/voice', ({ device }) => getVoice(device.household_id), { auth: 'device' }),
   R('POST', '/api/device/check', ({ device, body }) => recordCheck(device, body), { auth: 'device?', limit: 'report' }),
+  // Golden hour: a code, PIN or app had already gone to the caller (anonymous, like /check).
+  R('POST', '/api/device/at-risk', ({ device, body }) => recordAtRisk(device, body), { auth: 'device?', limit: 'report' }),
   R('POST', '/api/device/checkin', ({ device, body }) => recordCheckin(device, body), { auth: 'device' }),
   R('GET', '/api/device/events', ({ device }) => ({
     sse: (send) => {
@@ -248,6 +271,21 @@ const routes = [
   R('POST', '/api/partner/enroll', ({ partner }) => newEnrollCode(partner), { auth: 'partner' }),
   // Speak a fixed warning about one scam type on every enrolled elder's phone.
   R('POST', '/api/partner/warn', ({ partner, body }) => sendWarning(partner, body), { auth: 'partner', limit: 'signup' }),
+  // Feature-phone helpline simulator (/ivr): demo partners only (ivr.js).
+  R('GET', '/api/partner/ivr/callers', ({ partner }) => ivrCallers(partner), { auth: 'partner' }),
+  R('POST', '/api/partner/ivr/check', ({ partner, body }) => ivrCheck(partner, body), { auth: 'partner', limit: 'report' }),
+  R('POST', '/api/partner/ivr/at-risk', ({ partner, body }) => ivrAtRisk(partner, body), { auth: 'partner', limit: 'report' }),
+  R(
+    'POST',
+    '/api/partner/ivr/alert',
+    ({ partner, body }) => {
+      const { line } = ivrHousehold(partner, body?.householdId);
+      // Only these fields: the caller pressed 1 ("tell my family") on the keypad.
+      const alertBody = { verdict: body?.verdict, transcript: body?.transcript, language: body?.language, moneyAtRisk: body?.moneyAtRisk === true };
+      return sendAlert({ device: line, body: alertBody }, 'ivr');
+    },
+    { auth: 'partner', limit: 'report' },
+  ),
   R('GET', '/api/partner/events', ({ partner }) => sse('org', partner.org_id, { ok: true }), { auth: 'partner' }),
   R('GET', '/api/partner/numbers', ({ partner }) => topNumbers(partnerViewer(partner)), { auth: 'partner' }),
   R('GET', '/api/partner/numbers/check', ({ partner, query }) => checkNumber(query.get('n'), partnerViewer(partner)), { auth: 'partner' }),

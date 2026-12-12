@@ -28,8 +28,11 @@ Plus a landing page (`/`) and a public impact page (`/impact`) with anonymous to
  │  listen.js / analyze.js ──► gemini.js ──► Google Gemini                  │
  │     one call: speech → transcript, language, clarity, verdict            │
  │     model chain 3.6 Flash → 3.8 Flash → 3.5 Flash-Lite                    │
- │  Safety in code: applyAuthorityFloor (a "bank / police / government"     │
- │     caller is never "safe"), keyword floor on the phone, offline check   │
+ │  Safety in code (finishVerdict in analyze.js), only ever raising risk:   │
+ │     authority floor: a "bank / police / government" caller is never      │
+ │     "safe"; number floor: a number said in the call that 3+ families     │
+ │     reported is never "safe"; keyword floor + offline check (phone).     │
+ │     Each rule's result goes into the tech trace (?debug=1).              │
  │  households.js   families, phones, alerts, replies, family voice         │
  │  checkin.js      daily check-in, missed-check-in job (every 5 min)       │
  │  partners.js     partners, enrollment codes, overview, radar, roster     │
@@ -58,6 +61,59 @@ are free (no SMS, no WhatsApp API). Live updates are plain HTTP (Server-Sent Eve
 6. "Shall I tell Priya?" Only on "yes": the alert (with the elder's words) is stored and pushed to every family
    phone; the partner only learns that *an* alert was sent.
 7. The family replies ("I'm calling you now"); it is spoken on the elder's phone within a second.
+
+### Golden hour: when the code has already gone
+
+```
+ scam verdict (a normal check or Call Guard)
+   ─► "Did you already give them an OTP, PIN or bank details, or install an app?"  (tap only after Call Guard)
+   no  ─► the usual consent → family alert → family voice
+   yes ─► POST /api/device/at-risk (anonymous: scam type only) → partner "Money at risk" count, live
+        ─► every step's audio fetched now (the last step switches the internet off)
+        ─► "Your money may be at risk. Shall I tell {name} right now?" → alert with moneyAtRisk:
+             urgent push (stays on screen), pulsing card, 1930 complaint written without asking
+        ─► spoken and on screen: 1 cut the call · 2 no more codes, no bank app ·
+             3 with {name} (only if the alert really went) or alone: call the bank and 1930 ·
+             4 switch off mobile data and Wi-Fi
+        ─► the family voice is skipped: the steps matter more than comfort right now
+```
+
+`afterVerdict` in `session.js`; `recordAtRisk` (households.js), `alerts.urgent`, `buildReport` (report.js).
+
+### Phone helpline (simulator): elders on a basic phone
+
+```
+ production (not built):  toll-free number ─► telephony provider / bank SIP trunk ─► audio + keypad (DTMF) + caller ID
+ simulator (built, /ivr): laptop mic ─► telephoneLine(): 8 kHz, ~300 Hz high-pass, 8-bit mu-law
+                          keypad buttons ─► 1 yes · 2 no · # done speaking
+                          caller picked from the demo partner's elders (stands in for caller ID)
+   │
+   ▼ the same pipeline as the app
+ POST /api/listen (describe) ─► verdict + keyword floor ─► spoken back on the "call"
+   AI down or unclear twice ─► q1–q3 on the keypad
+ POST /api/partner/ivr/check     ─► events (source 'ivr') ─► Scam Radar, live feed "phone helpline"
+ scam: "already gave a code?" 1 ─► /api/partner/ivr/at-risk ─► Money at risk
+ "tell your family?" 1           ─► /api/partner/ivr/alert ─► the same alert path (push + live), source 'ivr', urgent if at risk
+```
+
+`src/ivr/Helpline.jsx`, `server/ivr.js`, `telephoneLine` in `audio.js`. Demo partners only (`403 demo_only`
+otherwise), and only their own households (`404 unknown_caller`): a real partner can never send a family alert.
+The helpline says "your family", never a name: like the rest of the partner side, it never learns family details.
+
+### Tech trace (`/app?debug=1`): the logic behind one verdict, for mentors
+
+```
+ gemini.js generateJson ─► race: every model asked (first · hedge · fallback), when, for how long, how it ended
+                           (won · cancelled · timeout · overloaded · rate_limited · …); returned with failures too
+ analyze.js finishVerdict ─► authority_floor, number_network (numbersIn → checkNumber: masked only, never stored),
+                           clarity_gate; the AI's own risk next to the final one; costInr (src/lib/cost.js)
+ phone: api.js / session.js ─► keyword_floor score and hits, recording size, round trip, every failed AI try
+ Result.jsx ─► TechTrace.jsx, only where /app?debug=1 was opened once (src/lib/debug.js; ?debug=0 turns it off)
+```
+
+The paired phone sends its device token with `/api/listen` and `/api/analyze` (optional: an unpaired phone, or a
+stale token, still gets its answer). It only decides which Scam Number Network reports a number said in the call is
+checked against, so demo numbers stay inside demos. The helpline's log shows the same race and rules in one line.
 
 ### Call Guard: stopping a scam while the call is still on
 
@@ -174,5 +230,6 @@ header can't dodge the limits. The public impact numbers count only checks from 
 | `npm run eval [-- --audio]` | A set of 42 call descriptions in 13 languages and recorded voice clips through real Gemini; writes `eval/RESULTS.md` |
 | `node scripts/e2e/partner.mjs` | Three screens in Chrome: partner, family, elder (real voice clip, real Gemini) |
 | `node scripts/e2e/family.mjs` | Family and elder phone, onboarding to check-in |
+| `node scripts/e2e/ivr.mjs` | Phone helpline in Chrome: a Tamil scam WAV as the caller, sent as 8 kHz audio; keypad answers; urgent family alert marked "called the helpline"; partner feed |
 | `node scripts/e2e/guard.mjs` | Call Guard in Chrome: a Hindi scam call plays into the mic; red screen, warning, consent, live family alert |
 | `node scripts/e2e/numbers.mjs` | Scam Number Network: partner and family check numbers; a family flags one; the partner sees it live |

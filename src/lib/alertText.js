@@ -3,7 +3,7 @@
 
 const LABEL = { scam: 'SCAM', suspicious: 'POSSIBLE SCAM', safe: 'probably safe' };
 
-export function buildAlertText({ elderName, risk, scamType, reason, summary, transcript, timestamp }) {
+export function buildAlertText({ elderName, risk, scamType, reason, summary, transcript, timestamp, moneyAtRisk = false }) {
   const who = elderName?.trim() || 'Your family member';
   const when = new Date(timestamp || Date.now()).toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -13,6 +13,9 @@ export function buildAlertText({ elderName, risk, scamType, reason, summary, tra
   const words = (transcript || '').trim();
   const lines = [
     `⚠️ Second Voice alert: ${who} may be on a scam call`,
+    moneyAtRisk
+      ? `🚨 MONEY AT RISK: ${who} says they already gave a code, PIN or bank details, or installed an app the caller asked for. Call them, then the bank and 1930 now: the first hour matters most.`
+      : null,
     '',
     `Verdict: ${LABEL[risk] || risk}${scamType && scamType !== 'none' && scamType !== 'other' ? ` (${scamType.replace(/_/g, ' ')})` : ''}`,
     reason ? `Why: ${reason}` : null,

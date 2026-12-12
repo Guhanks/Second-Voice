@@ -64,6 +64,44 @@ export function encodeWav(samples, sampleRate = TARGET_RATE) {
   return bytes;
 }
 
+/** Samples back out of a 16-bit mono WAV made by encodeWav (44-byte header). */
+export function decodeWav16(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const sampleRate = view.getUint32(24, true);
+  const n = Math.max(0, Math.floor((bytes.byteLength - 44) / 2));
+  const samples = new Float32Array(n);
+  for (let i = 0; i < n; i++) samples[i] = view.getInt16(44 + i * 2, true) / 0x8000;
+  return { samples, sampleRate };
+}
+
+/** G.711 mu-law: 8 bits a sample, as on an Indian phone line. Round trip = the loss a call adds. */
+export function muLaw(x) {
+  const MU = 255;
+  const a = Math.min(1, Math.abs(x));
+  const q = Math.round((Math.log1p(MU * a) / Math.log1p(MU)) * 127) / 127;
+  return Math.sign(x) * (Math.expm1(q * Math.log1p(MU)) / MU);
+}
+
+/**
+ * The helpline simulator (/ivr): what the AI would hear over a real phone call.
+ * 8 kHz (nothing above 4 kHz), the low end cut below ~300 Hz, and 8-bit mu-law,
+ * so the same /api/listen is tested on telephone-quality audio, not studio audio.
+ */
+export function telephoneLine(wav) {
+  const { samples, sampleRate } = decodeWav16(wav);
+  const narrow = downsample(samples, sampleRate, 8000);
+  const out = new Float32Array(narrow.length);
+  const a = 0.81; // one-pole high-pass at about 300 Hz, at 8 kHz
+  let prevIn = 0;
+  let prevOut = 0;
+  for (let i = 0; i < narrow.length; i++) {
+    prevOut = a * (prevOut + narrow[i] - prevIn);
+    prevIn = narrow[i];
+    out[i] = muLaw(prevOut);
+  }
+  return encodeWav(out, 8000);
+}
+
 /**
  * Voice-activity detection tuned for elderly speakers: quiet, slow, with pauses.
  * Feed it one level per frame with the elapsed time; it returns an event or null.

@@ -8,6 +8,10 @@ Second Voice is one big button. The elder presses it and describes what is happe
 
 **Call Guard** works *during* the call. With the call on speaker, the elder taps **"Listen to my call"**. Second Voice hears both voices, and the moment the caller runs a scam script the screen turns red. It tells the caller off **in the caller's language**, and tells the elder, in theirs, to hang up. It listens only while that screen is open and saves nothing.
 
+**Golden hour**: catching a scam is not enough if the code has already gone. After every scam verdict Second Voice asks one more question: *"Did you already give them an OTP code, a PIN or bank details, or install an app they asked for?"* On a yes, the family alert goes out marked **urgent** (pulsing red, with the 1930 complaint already written), and only then does the elder hear four steps: cut the call, share nothing more and keep out of the bank app, call the bank and 1930 (with the family, if they were told), and last, switch off mobile data and Wi-Fi. The partner console counts these as **Money at risk**, a count only. The 1930 button stays a demo that does not dial.
+
+**Phone helpline (simulator)**: for elders on a basic phone. In a demo partner's console, **Test the phone helpline** opens `/ivr`, a keypad phone in the browser. The caller speaks; the audio is cut to telephone quality (8 kHz, 8-bit μ-law) and goes to the same `/api/listen`; answers are keypad presses (1 yes, 2 no, # done). The verdict, the golden-hour question, the family alert (marked "called the helpline") and the Scam Radar are the real ones. **Not built:** the phone line itself. In production a partner's toll-free number reaches a telephony provider or the bank's SIP trunk, which streams the audio and keypad presses to the same API. Demo partners only; nothing dials out.
+
 **Scam Number Network**: the family flags the number that called. From then on, every family and partner who checks that number sees *"reported by 9 families"*. Every family that joins makes everyone safer.
 
 **One product, three sides:**
@@ -41,6 +45,11 @@ Without Docker: `npm install && npm run build && npm start`, or `npm run dev` fo
 - **`/app?demo=1`**: tap the big button; a canned Tamil call runs through the whole flow.
 - **`/app?presenter=1`** (once, on the stage phone): holding the big button for 1.5 s runs a canned scam call, a
   backup if the room is too loud. Off on every other phone; `?presenter=0` turns it off again.
+- **`/app?debug=1`** (once, on a phone you hand to a mentor): every verdict gets a **Tech trace** under it. It shows
+  the model race (which model was asked first, when the hedge fired, which won, which timed out), each safety rule
+  in code and whether it fired, the Scam Number Network lookup, the phone's keyword check, timings, and the cost at
+  Google's paid price. When the AI fails, it shows the failed race and what answered instead. Never on an elder's
+  phone; `?debug=0` turns it off.
 - **Call Guard**: on the elder app tap **"Listen to my call"** and play `eval/calls/call-hi-kyc-otp.wav` from a laptop next to the phone (a fake "SBI" caller asking for an OTP).
 - **Number check** in any demo: `+91 55500 12345` shows "reported by 9 families" (a demo-only number; real Indian mobiles never start with 5).
 

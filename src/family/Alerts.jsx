@@ -31,7 +31,9 @@ export function AlertsList({ state, nav }) {
               </span>
               <span className="grow">
                 <span className="row between">
-                  <b>{RISK[a.risk].label} call</b>
+                  <b>
+                    {RISK[a.risk].label} call{a.moneyAtRisk && <span className="money-chip">Money at risk</span>}
+                  </b>
                   <span className="when">{timeAgo(a.createdAt)}</span>
                 </span>
                 <span className="clamp muted small">{a.summary || a.reason}</span>
@@ -82,8 +84,59 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
     }
   }
 
+  // Golden hour: the complaint is written before anyone has to ask for it.
+  useEffect(() => {
+    if (alert?.moneyAtRisk && report === null) prepareReport();
+  }, [alert?.id, alert?.moneyAtRisk]);
+
   const call = telHref(h.elderPhone);
   const emergencyOn = health?.emergencyCalls === true;
+
+  const reportCard = alert && (
+    <div className="card-f">
+      <h2>Report it</h2>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        We write the complaint for you. Check it, add the caller’s number, then file it on the national portal.
+      </p>
+      {report === null && (
+        <button type="button" className="btn primary block" onClick={prepareReport}>
+          <Icon name="file" /> Prepare the complaint
+        </button>
+      )}
+      {report === 'loading' && <div className="spin" />}
+      {report && report !== 'loading' && (
+        <div className="stack">
+          <pre className="report-text">{report.text}</pre>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                navigator.clipboard?.writeText(report.text);
+                setCopied(true);
+              }}
+            >
+              <Icon name="copy" /> {copied ? 'Copied' : 'Copy'}
+            </button>
+            <a className="btn primary" href={report.portal} target="_blank" rel="noreferrer">
+              Open cybercrime.gov.in
+            </a>
+          </div>
+          <p className="note">{report.note}</p>
+        </div>
+      )}
+      {/* Real calls to the helpline stay off while the product is being tested. */}
+      <button
+        type="button"
+        className="btn danger block"
+        style={{ marginTop: 10 }}
+        disabled={!emergencyOn}
+        onClick={() => emergencyOn && (window.location.href = 'tel:1930')}
+      >
+        <Icon name="phone" /> Call 1930 cyber helpline{emergencyOn ? '' : ' (demo: does not dial)'}
+      </button>
+    </div>
+  );
 
   return (
     <div className="f-page narrow-bottom">
@@ -100,6 +153,7 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
         <>
           <div className={`risk-hero ${RISK[alert.risk].cls}`}>
             {alert.live && <span className="live-chip">🎧 Heard live by Call Guard, during the call</span>}
+            {alert.helpline && <span className="live-chip">📞 Called the phone helpline</span>}
             <span className="small" style={{ opacity: 0.9 }}>
               {clock(alert.createdAt)} · {timeAgo(alert.createdAt)}
             </span>
@@ -109,11 +163,28 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
             <span>{alert.summary || alert.reason}</span>
           </div>
 
+          {alert.moneyAtRisk && (
+            <div className="money-risk" role="alert">
+              <strong>🚨 Money may be at risk. Act in the next hour.</strong>
+              <p>
+                {h.elderName} said they had already given the caller a code, PIN or bank details, or installed an app the caller asked
+                for. Second Voice is telling them to cut the call, share nothing more, keep out of the bank app and switch off mobile data.
+              </p>
+              <ol>
+                <li>Call {h.elderName} now. Make sure the scam call is cut.</li>
+                <li>Call their bank’s fraud line (on the back of the card) to block cards, UPI and net banking.</li>
+                <li>Report on 1930 or cybercrime.gov.in. The complaint below is already written.</li>
+              </ol>
+            </div>
+          )}
+
           <div className="actions" style={{ gridTemplateColumns: '1fr', marginBottom: 14 }}>
             <a className="action primary" href={call || undefined} onClick={(e) => !call && (e.preventDefault(), nav('/family/settings'))}>
               <Icon name="phone" /> {call ? `Call ${h.elderName} now` : `Add ${h.elderName}’s number to call in one tap`}
             </a>
           </div>
+
+          {alert.moneyAtRisk && reportCard}
 
           <div className="card-f">
             <h2>Why Second Voice flagged it</h2>
@@ -156,49 +227,7 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
             </div>
           )}
 
-          <div className="card-f">
-            <h2>Report it</h2>
-            <p className="muted small" style={{ marginTop: 0 }}>
-              We write the complaint for you. Check it, add the caller’s number, then file it on the national portal.
-            </p>
-            {report === null && (
-              <button type="button" className="btn primary block" onClick={prepareReport}>
-                <Icon name="file" /> Prepare the complaint
-              </button>
-            )}
-            {report === 'loading' && <div className="spin" />}
-            {report && report !== 'loading' && (
-              <div className="stack">
-                <pre className="report-text">{report.text}</pre>
-                <div className="btn-row">
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(report.text);
-                      setCopied(true);
-                    }}
-                  >
-                    <Icon name="copy" /> {copied ? 'Copied' : 'Copy'}
-                  </button>
-                  <a className="btn primary" href={report.portal} target="_blank" rel="noreferrer">
-                    Open cybercrime.gov.in
-                  </a>
-                </div>
-                <p className="note">{report.note}</p>
-              </div>
-            )}
-            {/* Real calls to the helpline stay off while the product is being tested. */}
-            <button
-              type="button"
-              className="btn danger block"
-              style={{ marginTop: 10 }}
-              disabled={!emergencyOn}
-              onClick={() => emergencyOn && (window.location.href = 'tel:1930')}
-            >
-              <Icon name="phone" /> Call 1930 cyber helpline{emergencyOn ? '' : ' (demo: does not dial)'}
-            </button>
-          </div>
+          {!alert.moneyAtRisk && reportCard}
 
           {alert.status !== 'resolved' ? (
             <button

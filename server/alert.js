@@ -37,6 +37,7 @@ export async function alert(body) {
     summary: str(body?.summary, 500),
     transcript: str(body?.transcript, 600),
     timestamp: str(body?.timestamp, 40) || undefined,
+    moneyAtRisk: body?.moneyAtRisk === true,
   });
 
   try {

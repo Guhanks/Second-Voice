@@ -1,9 +1,10 @@
+import { t } from '../lib/i18n.js';
 import YesNo from './YesNo.jsx';
 import { MicIcon, CloseIcon, SpeakerIcon } from './icons.jsx';
 
 // Listening: a large pulsing circle so the user knows they are being heard.
 // It also hosts the "checking" state and the yes/no fallback questions.
-export default function Listening({ lang, ui, asking, onAnswer, onHome, choices, onChoice }) {
+export default function Listening({ lang, ui, asking, onAnswer, onHome, choices, onChoice, onDone }) {
   const checking = ui.mode === 'checking';
   // While the app is talking the mic is closed: show a calm speaker, not the pulsing mic.
   const state = checking ? 'checking' : ui.speaking ? 'speaking' : 'live';
@@ -42,6 +43,12 @@ export default function Listening({ lang, ui, asking, onAnswer, onHome, choices,
         <div className="said-card">
           <p className="interim">“{ui.interim}”</p>
         </div>
+      )}
+      {/* A loud room may never go quiet: "I'm done" sends what was said straight away. */}
+      {ui.canFinish && state === 'live' && (
+        <button type="button" className="done-speaking" onClick={onDone}>
+          {t(lang, 'doneSpeaking')}
+        </button>
       )}
       {asking && <YesNo lang={lang} onAnswer={onAnswer} tapOnly={asking === 'tap'} />}
       {choices && (
