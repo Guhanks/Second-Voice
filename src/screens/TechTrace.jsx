@@ -3,6 +3,7 @@
 // Everything comes from the verdict itself: the server's trace (model race, rules,
 // cost) plus what the phone measured (recording, round trip, keyword check, failed tries).
 import { costInr } from '../lib/cost.js';
+import { KEYWORD_FLOOR_SCORE as FLOOR } from '../lib/keywords.js';
 
 const sec = (ms) => `${(Math.max(0, ms || 0) / 1000).toFixed(1)} s`;
 const kb = (bytes) => `${Math.round((bytes || 0) / 1024)} KB`;
@@ -134,7 +135,7 @@ function ruleRows(verdict) {
       where: 'phone',
       fired: kw.applied,
       text: `score ${kw.score}${kw.hits?.length ? ` (${kw.hits.join(', ')})` : ''}${
-        kw.applied ? ' ≥ 3 → safe raised to suspicious' : verdict.source === 'offline' ? ': this decided the offline answer' : kw.score >= 3 ? `; the AI already said ${ai || verdict.risk}` : ' < 3: nothing to change'
+        kw.applied ? ` ≥ ${FLOOR} → safe raised to suspicious` : verdict.source === 'offline' ? ': this decided the offline answer' : kw.score >= FLOOR ? `; the AI already said ${ai || verdict.risk}` : ` < ${FLOOR}: nothing to change`
       }`,
     });
   return rows;

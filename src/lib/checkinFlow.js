@@ -1,6 +1,9 @@
-// Daily check-in on the elder's phone: "How are you feeling today?"
+// Daily check-in on the elder's phone: "How are you feeling today? And did any
+// strange call or message trouble you?"
 // They answer by voice (Gemini hears the mood) or tap one of three big buttons.
 // The family sees it; "unwell" or "I need help" notifies them straight away.
+// If they speak of a call or message that may be a scam, the scam check runs next
+// on what they just said (returned as `scam`, started by App.jsx).
 import { t } from './i18n.js';
 import { isLang } from './languages.js';
 import { cloudSpeechAvailable, listenAudio, markCloudSpeechDown } from './api.js';
@@ -34,7 +37,7 @@ async function hearCheckin(io, lang, signal) {
   return r.body.clarity === 'clear' && r.body.mood !== 'unclear' ? r.body : null;
 }
 
-/** @returns {Promise<'done'|'cancelled'>} */
+/** @returns {Promise<'done'|'cancelled'|{scam: {transcript: string, lang: string}}>} */
 export async function runCheckin(io, { lang, name }) {
   const { signal } = io;
   io.screen('checkin');
@@ -85,5 +88,6 @@ export async function runCheckin(io, { lang, name }) {
     : heard?.spoken_reply || t(replyLang, body.mood === 'well' ? 'ciWell' : 'ciTell', { name });
   await io.say(reply, replyLang);
   io.checkedIn?.(body);
+  if (heard?.scam_worry && heard.transcript?.trim() && !signal.aborted) return { scam: { transcript: heard.transcript.trim(), lang: replyLang } };
   return 'done';
 }

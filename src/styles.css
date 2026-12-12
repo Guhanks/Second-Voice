@@ -1496,3 +1496,42 @@ button {
     box-shadow: 0 0 0 8px rgba(229, 56, 59, 0.28);
   }
 }
+
+/* After pairing: put the app on the elder's home screen */
+.install-box {
+  width: min(100%, 420px);
+  margin: 8px auto 18px;
+  text-align: center;
+}
+.install-btn {
+  width: 100%;
+  min-height: 64px;
+  border: 0;
+  border-radius: 18px;
+  padding: 14px 18px;
+  font: inherit;
+  font-size: 19px;
+  font-weight: 800;
+  background: #ffc83d;
+  color: #1a1200;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(255, 200, 61, 0.28);
+}
+.install-note,
+.install-steps {
+  font-size: 16px;
+  line-height: 1.45;
+  color: #c3cbe0;
+  margin: 10px 0 0;
+}
+.install-steps {
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 14px;
+  padding: 12px 14px;
+  color: #e6ebf5;
+}
+.install-note.ok {
+  color: #8ff0a4;
+  font-weight: 700;
+  margin-bottom: 14px;
+}

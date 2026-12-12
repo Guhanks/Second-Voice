@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { familyApi } from '../lib/familyApi.js';
 import { SCAM_TYPE_LABEL } from '../lib/history.js';
 import { Icon, timeAgo } from './ui.jsx';
+import { NUMBER_CONFIRMED_AT } from '../../ai/guardrails.js';
 
 const ERR = {
   bad_number: 'That doesn’t look like a phone number.',
@@ -18,8 +19,8 @@ const CHAKSHU = 'https://sancharsaathi.gov.in/';
 
 const families = (n) => `${n} ${n === 1 ? 'family has' : 'families have'}`;
 const familyCount = (n) => (n === 1 ? '1 family' : `${n} families`);
-// Must match CONFIRMED_AT in server/numbers.js.
-const CONFIRMED_AT = 3;
+// Reports needed before a number shows as confirmed: set in ai/guardrails.js.
+const CONFIRMED_AT = NUMBER_CONFIRMED_AT;
 
 /**
  * The first phone number in shared text ("+91 98123 45678", "098123-45678"),

@@ -1,5 +1,5 @@
 // Browser side of the two network calls, each with a safe local fallback.
-import { keywordCheck } from './keywords.js';
+import { keywordCheck, KEYWORD_FLOOR_SCORE } from './keywords.js';
 import { t } from './i18n.js';
 import { isLang } from './languages.js';
 import { buildAlertText } from './alertText.js';
@@ -15,7 +15,7 @@ const authHeaders = (headers) => {
 };
 
 function offlineVerdict(kw, lang, aiError = null) {
-  const strong = kw.score >= 3;
+  const strong = kw.score >= KEYWORD_FLOOR_SCORE;
   return {
     kw: { score: kw.score, hits: kw.hits.slice(0, 8), applied: false }, // tech trace (?debug=1)
     aiError, // why the AI didn't answer: { error, race } for the tech trace
@@ -68,7 +68,7 @@ export async function analyseTranscript(transcript, lang, signal) {
 export function applyKeywordFloor(v, transcript, lang, source) {
   const kw = keywordCheck(transcript);
   const replyLang = isLang(v.reply_language) ? v.reply_language : lang;
-  const applied = v.risk === 'safe' && kw.score >= 3;
+  const applied = v.risk === 'safe' && kw.score >= KEYWORD_FLOOR_SCORE;
   const trace = { score: kw.score, hits: kw.hits.slice(0, 8), applied }; // tech trace (?debug=1)
   if (applied) {
     return {

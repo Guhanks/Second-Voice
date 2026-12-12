@@ -15,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY server ./server
+COPY ai ./ai
 COPY src/lib ./src/lib
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node

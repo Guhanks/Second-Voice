@@ -76,13 +76,24 @@ const sleep = (ms, signal) =>
     signal?.addEventListener('abort', done, { once: true });
   });
 
-export async function runSession(io, { settings, demoCase }) {
+/**
+ * @param {object} o
+ * @param {object} [o.demoCase] a scripted demo call
+ * @param {{transcript: string, lang: string}} [o.heard] words the elder already said (in the
+ *   daily check-in): judged straight away, as a real check, without asking again
+ */
+/**
+ * Returns { route } when the elder asked for a shortcut instead of a check
+ * ('story', 'call_family', 'listen_call', 'checkin'): App.jsx goes there.
+ * `routes`: the shortcuts this phone can take (no family number: no 'call_family').
+ */
+export async function runSession(io, { settings, demoCase, heard: said, routes = [] }) {
   const { signal } = io;
-  let lang = demoCase?.lang && isLang(demoCase.lang) ? demoCase.lang : settings.lang;
+  let lang = demoCase?.lang && isLang(demoCase.lang) ? demoCase.lang : said?.lang && isLang(said.lang) ? said.lang : settings.lang;
   const say = (text) => io.say(text, lang);
 
   io.screen('listening');
-  if (!io.greetedRecently()) await say(t(lang, 'greet'));
+  if (!said && !io.greetedRecently()) await say(t(lang, 'greet'));
   if (signal.aborted) return;
 
   // 1. Capture the description ------------------------------------------------
@@ -100,6 +111,8 @@ export async function runSession(io, { settings, demoCase }) {
       await sleep(Math.min(180, 3000 / words.length), signal);
     }
     transcript = demoCase.transcript;
+  } else if (said) {
+    transcript = said.transcript; // judged below, like a description typed by the browser
   } else {
     let failures = 0;
     let nudged = false;
@@ -195,6 +208,10 @@ export async function runSession(io, { settings, demoCase }) {
     }
   }
   if (signal.aborted) return;
+
+  // A shortcut the server allowed (it checked nothing in the words could be a scam).
+  if (heard && !demoCase && heard.intent && heard.intent !== 'check' && routes.includes(heard.intent))
+    return { route: heard.intent, lang: isLang(heard.language) ? heard.language : lang };
 
   // 2. Verdict ----------------------------------------------------------------
   let verdict;

@@ -11,6 +11,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { getDb, kvGet, kvSet, now } from './db.js';
 import { HttpError, publishToOrg } from './households.js';
 import { SCAM_TYPES } from './prompt.js';
+import { NUMBER_CONFIRMED_AT } from '../ai/guardrails.js';
 
 let secret = null;
 function key() {
@@ -51,7 +52,7 @@ export function normaliseNumber(input) {
 export const isTollFree = (n) => /^18(00|60)\d{4,7}$/.test(n);
 
 /** A number counts as confirmed once this many families reported it; fewer is a warning, not proof. */
-export const CONFIRMED_AT = 3;
+export const CONFIRMED_AT = NUMBER_CONFIRMED_AT; // set in ai/guardrails.js
 
 /** "+91 98XXX XX210" for Indian mobiles; otherwise all but the last 3 digits hidden. */
 export function maskNumber(n) {

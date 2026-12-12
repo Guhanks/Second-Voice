@@ -7,30 +7,18 @@
 //   2. Gemini TTS (same GEMINI_API_KEY): every other case, and whenever Sarvam fails.
 // If both fail, the phone falls back to its own voice.
 import { isLang } from '../src/lib/languages.js';
+import { SARVAM, SPEECH, STORY, STYLES } from '../ai/voices.js';
 
 const SARVAM_URL = 'https://api.sarvam.ai/text-to-speech';
-const SARVAM_MODEL = () => process.env.SARVAM_MODEL || 'bulbul:v3';
-// bulbul:v3 speakers work in every language; unset = Sarvam's default for the model.
-const SARVAM_SPEAKER = () => process.env.SARVAM_SPEAKER || undefined;
-// App language -> Sarvam language code (Sarvam writes Odia as od-IN).
-const SARVAM_LANGS = { en: 'en-IN', hi: 'hi-IN', ta: 'ta-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN', bn: 'bn-IN', mr: 'mr-IN', gu: 'gu-IN', pa: 'pa-IN', or: 'od-IN' };
-// Sarvam has no style prompt: the same feeling comes from pace and temperature.
-const SARVAM_DELIVERY = {
-  calm: { pace: 0.85, temperature: 0.4 }, // slow and steady for warnings
-  story: { pace: 0.95, temperature: 0.7 }, // a little livelier, like someone telling it
-};
-
-const MODEL = () => process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts'; // "low latency" TTS model
-const VOICE = () => process.env.GEMINI_TTS_VOICE || 'Sulafat'; // listed as "Warm"
-const STYLE = 'calm, warm and reassuring, speaking slowly and clearly';
-// Voices the app may ask for by name over HTTP. A fixed list, never free text from
-// the request, so a caller can't steer the speech model.
-export const STYLES = {
-  calm: STYLE, // verdicts, questions, warnings
-  // Story time, one paragraph at a time (the backup when the whole-story audio isn't ready).
-  // Kept short: long style text makes Gemini's voice drift.
-  story: 'warm, unhurried storytelling',
-};
+// Every voice, model and speaking style is set in ai/voices.js.
+const SARVAM_MODEL = SARVAM.model;
+const SARVAM_SPEAKER = SARVAM.speaker;
+const SARVAM_LANGS = SARVAM.langs;
+const SARVAM_DELIVERY = SARVAM.delivery;
+const MODEL = SPEECH.model;
+const VOICE = SPEECH.voice;
+const STYLE = STYLES.calm;
+export { STYLES };
 const MAX_TEXT = 600;
 
 const fail = (status, error) => ({ status, body: { error } });
@@ -102,13 +90,9 @@ export function synthesize(text, { style = STYLE, voice = VOICE() } = {}) {
 // Story time, voiced like a radio play: the whole story in one request (so the
 // voice keeps its rhythm from start to end), on Google's expressive TTS model,
 // with two voices: the storyteller and the scam caller.
-const STORY_MODEL = () => process.env.GEMINI_STORY_TTS_MODEL || 'gemini-3.8-flash-tts';
-const STORY_VOICES = () => ({
-  narrator: process.env.GEMINI_STORY_VOICE || 'Sulafat', // "Warm"
-  caller: process.env.GEMINI_CALLER_VOICE || 'Orus', // "Firm": the official-sounding scammer
-});
-// Short and the same on every turn: Google's advice, as long style text makes the voice drift.
-const STORY_STYLES = { narrator: 'warm, unhurried storytelling', caller: 'firm, official, pushy' };
+const STORY_MODEL = STORY.model;
+const STORY_VOICES = () => ({ narrator: STORY.narrator(), caller: STORY.caller() });
+const STORY_STYLES = STORY.styles; // short and the same on every turn (long style text makes the voice drift)
 
 /**
  * One story -> one audio file.

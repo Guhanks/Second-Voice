@@ -5,7 +5,10 @@
 // passed the eval, usually in about 2 s, while 3.8 Flash was overloaded on every
 // request. GEMINI_MODEL (if set) goes first.
 
-const FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+import { GENERATION, TEXT_MODELS as FALLBACK_MODELS } from '../ai/models.js';
+import { SAFETY } from '../ai/guardrails.js';
+
+export { SAFETY };
 export const models = () => [...new Set([process.env.GEMINI_MODEL, ...FALLBACK_MODELS].filter(Boolean))];
 
 export const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -20,14 +23,7 @@ const RETRYABLE = new Set([
   'truncated',
 ]);
 
-// Victims describe threats, drugs and arrests; don't let default filters block
-// the very descriptions we need to judge. Only clearly high-harm output is blocked.
-export const SAFETY = [
-  'HARM_CATEGORY_HARASSMENT',
-  'HARM_CATEGORY_HATE_SPEECH',
-  'HARM_CATEGORY_SEXUALLY_EXPLICIT',
-  'HARM_CATEGORY_DANGEROUS_CONTENT',
-].map((category) => ({ category, threshold: 'BLOCK_ONLY_HIGH' }));
+// Gemini's content filters: SAFETY, in ai/guardrails.js.
 
 export const fail = (status, error) => ({ status, body: { error } });
 
@@ -188,7 +184,7 @@ export function retryDelayMs(detail) {
 async function callModel({ model, key, system, parts, schema, validate, timeoutMs, signal }) {
   // Gemini 3 models take a thinking level; "low" keeps the spoken answer quick.
   // ("minimal" is rejected by 3.8 Flash.) Older models don't get this field.
-  const thinking = /^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
+  const thinking = /^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: GENERATION.thinkingLevel } } : {};
 
   let res;
   try {
@@ -202,8 +198,8 @@ async function callModel({ model, key, system, parts, schema, validate, timeoutM
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema: schema,
-          temperature: 0.2,
-          maxOutputTokens: 4096,
+          temperature: GENERATION.temperature,
+          maxOutputTokens: GENERATION.maxOutputTokens,
           ...thinking,
         },
       }),

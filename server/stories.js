@@ -10,6 +10,8 @@ import { isLang, LANGS } from '../src/lib/languages.js';
 import { getDb, newId, now } from './db.js';
 import { fail, generateJson } from './gemini.js';
 import { synthesizeStory } from './tts.js';
+import { PROMPTS, fill } from '../ai/prompts.js';
+import { STORY_THEMES } from '../ai/scams.js';
 
 const ENOUGH_CACHED = 8; // per language; after that a new one is made only sometimes
 const NEW_STORY_CHANCE = 0.25;
@@ -18,50 +20,7 @@ const KIND = 'scam_story_2';
 // Each paragraph is voiced by /api/tts in one request (its limit is 600 characters).
 const MAX_PARAGRAPH = 560;
 
-// The scams the stories rotate through, least-told first, so over a week of
-// listening the elder hears every common trick once.
-export const THEMES = [
-  {
-    id: 'digital_arrest',
-    seed: 'A caller says he is from the police or CBI, that a case is registered in her name, keeps her on a video call for hours, says she is under "digital arrest", must not tell anyone, and must move her savings to a "verification account".',
-  },
-  {
-    id: 'parcel_drugs',
-    seed: 'A courier company calls about a parcel in his name with drugs or fake passports inside, then "transfers" the call to a police officer who demands money to settle it.',
-  },
-  {
-    id: 'fake_kyc',
-    seed: 'A "bank" caller says the KYC is pending and the account will be blocked today, and asks for the OTP that just came on the phone to "update" it.',
-  },
-  {
-    id: 'electricity_disconnection',
-    seed: 'A message and then a call say the electricity will be cut tonight because the last bill was not updated, and to call an "officer" who asks to install an app or pay a small amount by UPI.',
-  },
-  {
-    id: 'relative_in_trouble',
-    seed: 'A crying voice says it is the grandson, he has had an accident or been arrested, needs money right now, and please do not tell his parents.',
-  },
-  {
-    id: 'remote_access_app',
-    seed: 'A helpful caller offers to fix a problem with the pension or bank app and asks him to install AnyDesk or a "support" app and read out the number on the screen.',
-  },
-  {
-    id: 'lottery_prize',
-    seed: 'A cheerful caller says she has won a car or a big prize in a lucky draw, and only needs to pay a small tax or processing fee first.',
-  },
-  {
-    id: 'refund_cashback',
-    seed: 'A caller offers a refund or cashback and sends a UPI "collect" request, saying to enter the PIN to receive the money, when the PIN actually sends money.',
-  },
-  {
-    id: 'investment_or_job',
-    seed: 'A friendly person on WhatsApp shares a scheme that doubles money, shows small early profits to build trust, then asks for a big deposit.',
-  },
-  {
-    id: 'fake_authority',
-    seed: 'A caller claiming to be from TRAI or the telecom company says the SIM will be blocked in two hours because the Aadhaar was misused, and connects to a "senior officer".',
-  },
-];
+export const THEMES = STORY_THEMES;
 const THEME_IDS = THEMES.map((t) => t.id);
 
 // Each paragraph is a list of spoken lines: the storyteller's, and the scam caller's
@@ -94,34 +53,13 @@ const SCHEMA = {
   propertyOrdering: ['title', 'paragraphs', 'tip'],
 };
 
-const SYSTEM =
-  'You tell elderly people in India true-to-life stories about phone scams, so they recognise the tricks before they happen to them. ' +
-  'You sound like a warm, sensible friend telling what happened to someone they know: never a teacher, never a news announcer, never a children\'s storyteller. ' +
-  'Everything you write is read aloud by a voice, so it must sound natural when spoken.';
-
-const PROMPT = (lang, theme, avoid) => `Write one short story about this phone scam, for an elderly listener in India.
-
-<scam>
-${theme.seed}
-</scam>
-
-Who it is about: an ordinary person in their sixties or seventies, with a name, a town and a home life that feel familiar to ${LANGS[lang].name} speakers. Someone like the listener, never the listener themself.
-
-How to tell it:
-- Language: ${LANGS[lang].name}, in its own script. Everyday spoken words, the way people of that age really talk at home, including the English words they normally use (OTP, bank, KYC, parcel, police, account). Respectful and warm, for adults.
-- Not a fable or a children's story: no "once upon a time", no animals, no moral spelled out like a schoolbook.
-- Tell it like you are telling a friend what happened to someone you know. Small, real details of the day (the tea going cold, the pension day, the grandson's photo on the wall). What the person felt: confused, frightened, ashamed to ask, unsure.
-- Two or three times, let the caller speak for himself: exactly the kind of words scammers really use, so the listener will recognise them if they ever hear them. These are separate lines (see below), voiced by a different actor.
-- The turning point: the small thing that felt wrong, and what the person did (put the phone down, called their son or daughter, rang the bank on the number in the passbook, or called 1930, the cyber crime helpline). Usually they are saved. Sometimes, honestly, they lost some money, reported it quickly on 1930 and got help. Never shame, blame or make fun of them.
-- It is a word-for-word script for a voice actor, so write the way people really talk, not the way they write: sentences of different lengths, mostly short; little hesitations and asides ("and then... well", "you know how it is"); "..." where the teller trails off. No lists, headings, brackets, abbreviations or digits, except the helpline 1930. Never write stage directions like "she said sadly".
-- Where it helps, add a few of these cues (always in English, in angle brackets, never more than one in a sentence): <short pause>, <long pause>, <breath>, <sigh>, <gasp>, <chuckle>. For example: "She picked up the phone. <short pause> It was not her son."
-- paragraphs: 5 or 6, about 250 words in total. Each is a list of lines in order:
-  - who "narrator": the storyteller (everything except the caller's own words; the elder's words are told by the storyteller, in quotes).
-  - who "caller": only the scam caller's own spoken words, with no quotation marks and no "he said".
-  Every paragraph, read without the cues, must be under 450 characters.
-- title: short and plain, like the name of a radio story, for example "Kamala's parcel call".
-- tip: one or two sentences in the same language, said like a friend would say it: the one sign to remember from this story, and what to do.
-${avoid.length ? `- Use different people and names from these stories, already told: ${avoid.join('; ')}.` : ''}`;
+// The prompt is ai/prompts/story.md; the storyteller is ai/prompts/story-writer.md.
+const PROMPT = (lang, theme, avoid) =>
+  fill(PROMPTS.story, {
+    scam: theme.seed,
+    language: LANGS[lang].name,
+    avoid: avoid.length ? `- Use different people and names from these stories, already told: ${avoid.join('; ')}.` : '',
+  });
 
 const parse = (row) => {
   try {
@@ -186,7 +124,7 @@ export async function nextStory({ lang, after }) {
     const theme = pickTheme(cached.map((row) => parse(row).scam_type));
     const out = await generateJson({
       tag: 'story',
-      system: SYSTEM,
+      system: PROMPTS.storyWriter,
       parts: [{ text: PROMPT(lang, theme, cached.map((s) => s.title).slice(-20)) }],
       schema: SCHEMA,
       validate: isStory,

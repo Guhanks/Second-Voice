@@ -546,6 +546,40 @@ check('...the story voice is one of them', (await tts({ text: 'hi', style: 'stor
   globalThis.fetch = keepFetch;
 }
 {
+  // Check-in: a strange call mentioned in the answer leads to a scam check.
+  const keepFetch = globalThis.fetch;
+  const { resetModelHealth: resetHealth } = await import('../server/gemini.js');
+  let said = { transcript: 'I am fine, went for a walk.', language: 'en', clarity: 'clear', mood: 'well', needs_help: false, scam_worry: false, note: 'Fine.', spoken_reply: 'Good to hear.' };
+  globalThis.fetch = async () =>
+    Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(said) }] } }] });
+  process.env.GEMINI_API_KEY = 'test';
+  const ask = async () => {
+    resetHealth();
+    return (await listen({ audio: Buffer.from(encodeWav(new Float32Array(16000))), params: { mode: 'checkin' } })).body;
+  };
+  check('check-in: a quiet day is just a check-in', (await ask()).scam_worry, false);
+  said = { ...said, scam_worry: true, transcript: 'Fine, but someone from the bank called about my card.' };
+  check('...a strange call mentioned: the scam check runs next', (await ask()).scam_worry, true);
+  said = { ...said, scam_worry: false, transcript: 'He said I am under digital arrest and asked for the OTP.' };
+  check('...the AI missed it but the words were OTP and arrest: still checked', (await ask()).scam_worry, true);
+  said = { ...said, clarity: 'unclear', scam_worry: true };
+  check('...nothing clear was heard: no scam check on a guess', (await ask()).scam_worry, false);
+
+  // Voice shortcuts ("tell me a story") never take a scam away from the scam check.
+  const { routeIntent } = await import('../server/listen.js');
+  const ok = { clarity: 'clear', risk: 'safe', scam_type: 'none', transcript: 'Tell me a story please', intent: 'story' };
+  check('shortcut: "tell me a story" goes to Story time', routeIntent(ok), 'story');
+  check('..."call my son" opens the call', routeIntent({ ...ok, transcript: 'Call my son', intent: 'call_family' }), 'call_family');
+  check('...but not if the model thought it risky', routeIntent({ ...ok, risk: 'suspicious' }), 'check');
+  check('...nor with a scam word in it', routeIntent({ ...ok, transcript: 'Call my son, the police called about my parcel' }), 'check');
+  check('...nor with a bank or police claim', routeIntent({ ...ok, transcript: 'Listen, the bank is on the line', intent: 'listen_call' }), 'check');
+  check('...nor when it was hard to hear', routeIntent({ ...ok, clarity: 'unclear' }), 'check');
+  check('...nor a long description', routeIntent({ ...ok, transcript: 'x '.repeat(100) }), 'check');
+  check('...an unknown shortcut is a check', routeIntent({ ...ok, intent: 'delete_everything' }), 'check');
+  delete process.env.GEMINI_API_KEY;
+  globalThis.fetch = keepFetch;
+}
+{
   const { pickTheme, isStory, THEMES, paragraphText, storyLines } = await import('../server/stories.js');
   const told = THEMES.map((th) => th.id).filter((id) => id !== 'fake_kyc');
   check('stories: the scam not yet told comes next', pickTheme(told).id, 'fake_kyc');

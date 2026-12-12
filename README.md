@@ -156,6 +156,8 @@ quarter of the price) before charging ₹10 per elder per month at scale.
 ## Project layout
 
 ```
+ai/            how the AI is controlled: prompts/ (plain-text prompts), guardrails.js (safety rules
+               in code), models.js, voices.js, scams.js. See ai/README.md
 server/        index.js (server), router.js (all API routes), gemini.js, listen.js, analyze.js, prompt.js,
                households.js, checkin.js, partners.js, partnerDemo.js, demo.js, push.js, live.js, report.js,
                stories.js, tts.js, db.js (SQLite schema and retention)
