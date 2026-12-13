@@ -9,6 +9,7 @@ import { serveApi, startHousekeeping } from './router.js';
 import { getDb } from './db.js';
 import { vapidKeys } from './push.js';
 import { geminiKeys } from './keys.js';
+import { handleUpgrade } from './phoneLine.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DIST = path.resolve(fileURLToPath(new URL('../dist', import.meta.url)));
@@ -114,6 +115,9 @@ const server = http.createServer((req, res) => {
     else res.destroy();
   });
 });
+
+// WebSocket: only Twilio's audio stream for the real phone line (phoneLine.js).
+server.on('upgrade', handleUpgrade);
 
 getDb(); // create the database and tables on first start
 vapidKeys(); // create the push-notification keys on first start

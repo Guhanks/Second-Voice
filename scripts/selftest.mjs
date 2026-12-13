@@ -1198,5 +1198,88 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   resetCallsForTests();
 }
 
+// ---------- The real phone line (Twilio): 6-second snippets, caller's voice only ----------
+{
+  const L = await import('../server/phoneLine.js');
+  check('phone line: Indian mobile to E.164', [L.e164('98765 43210'), L.e164('+91 98765-43210'), L.e164('098765 43210'), L.e164('12345')].join(' '), '+919876543210 +919876543210 +919876543210 ');
+  // mu-law: 0xFF is silence, 0x00 the loudest negative sample
+  const pcm = L.ulawToPcm(Buffer.from([0xff, 0x7f, 0x00, 0x80]));
+  check('phone line: mu-law decodes', [...pcm].join(' '), '0 0 -32124 32124');
+  const w = L.wav16(new Int16Array(8000), 8000);
+  check('phone line: snippets are real WAV files', `${isWav(w)} ${w.length}`, 'true 16044');
+  // The buffer never holds more than KEEP_MS, and a snippet is never more than SNIPPET_MS.
+  const timing = { RATE: 8000, KEEP_MS: 8000, SNIPPET_MS: 6000 };
+  const buf = L.snippetBuffer(timing);
+  const loud = new Int16Array(160).fill(4000); // 20 ms of "speech"
+  for (let i = 0; i < 50 * 30; i++) buf.push(loud); // 30 s of call audio
+  const snip = buf.snippet();
+  check('phone line: a snippet is 6 s, whatever the call length', (snip.length - 44) / 2 / 8000, 6);
+  check('phone line: the speech counter resets after a snippet', buf.heardMs(), 0);
+  // Client frames are masked: unmask and read a text frame.
+  const payload = Buffer.from('{"event":"stop"}');
+  const mask = Buffer.from([1, 2, 3, 4]);
+  const masked = Buffer.from(payload.map((b, i) => b ^ mask[i & 3]));
+  const { frames } = L.readFrames(Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, masked, Buffer.from([0x81])]));
+  check('phone line: WebSocket frames unmasked, partial frame kept', `${frames.length} ${frames[0].data.toString()}`, '1 {"event":"stop"}');
+  // Twilio's signature: any change to the params breaks it.
+  const sig = L.twilioSignature('secret', 'https://x.test/api/twilio/voice', { To: '+1555', From: '+91' });
+  check('phone line: signature changes with the params', sig !== L.twilioSignature('secret', 'https://x.test/api/twilio/voice', { To: '+1556', From: '+91' }), true);
+
+  // A call: safe, then scam -> the caller hears the goodbye and the call ends, the family
+  // gets the summary (no words), the elder gets a call back.
+  const sent = [];
+  const answers = [
+    { clarity: 'clear', risk: 'safe', summary: 'Caller says he is from the bank.' },
+    { clarity: 'clear', risk: 'scam', scam_type: 'kyc', reason: 'Asked for an OTP.', summary: 'Caller claiming to be the bank asked for the OTP.', caller_claims: 'SBI officer', caller_language: 'hi', reply_language: 'ta', spoken_reply: 'இது மோசடி.' },
+  ];
+  const ctxSeen = [];
+  const call = { householdId: 'hh_line', lang: 'ta', callSid: 'CA1', elderPhone: '+919876543210', from: '+15550001111', buffer: L.snippetBuffer(timing), closed: false };
+  for (let i = 0; i < 50 * 10; i++) call.buffer.push(loud);
+  const out = await L.guardLine(call, {
+    timing: { FIRST_MS: 1, EVERY_MS: 1, MIN_HEARD_MS: 0 },
+    listen: async ({ audio, params }) => {
+      ctxSeen.push(params.ctx);
+      check('phone line: each check sends at most 6 s', (audio.length - 44) / 2 / 8000 <= 6, true);
+      return { status: 200, body: answers.shift() };
+    },
+    rest: async (path, form) => sent.push([path, form.Twiml]),
+    alert: async (a) => sent.push(['alert', a]),
+  });
+  check('phone line: stops at the scam', `${out.checks} ${out.risk} ${out.acted}`, '2 scam true');
+  check('phone line: only the AI\'s one-line note carries over', ctxSeen[1], 'Caller says he is from the bank.');
+  check('phone line: the caller hears the fixed Hindi goodbye, then hang-up', sent[0][1].includes(t('hi', 'guardToCaller').slice(0, 10)) && sent[0][1].includes('<Hangup/>') && sent[0][0] === '/Calls/CA1.json', true);
+  const al = sent.find(([k]) => k === 'alert')[1];
+  check('phone line: the family gets the summary, never the words', `${al.body.transcript === ''} ${al.body.verdict.scam_type} ${al.body.live}`, 'true kyc true');
+  check('phone line: the elder is called back in Tamil', sent.some(([p, x]) => p === '/Calls.json' && x.includes('ta-IN') && x.includes('இது மோசடி.')), true);
+  check('phone line: nothing of the call is kept after', call.buffer.heardMs() + (call.buffer.snippet() === null ? 0 : 1), 0);
+
+  // A long ordinary call: never more than MAX_SNIPPETS checks.
+  let n = 0;
+  const long = { householdId: 'hh_line', lang: 'en', callSid: 'CA2', buffer: L.snippetBuffer(timing), closed: false };
+  long.buffer.push(loud);
+  await L.guardLine(long, {
+    timing: { FIRST_MS: 1, EVERY_MS: 1, MIN_HEARD_MS: 0, MAX_SNIPPETS: 12 },
+    listen: async () => (n++, long.buffer.push(loud), { status: 200, body: { clarity: 'clear', risk: 'safe', summary: 'Family chat.' } }),
+    rest: async () => {},
+    alert: async () => {},
+  });
+  check('phone line: at most 12 snippets per call', n, 12);
+
+  // The webhook: refuses a forged request.
+  process.env.TWILIO_ACCOUNT_SID = 'AC' + '0'.repeat(32);
+  process.env.TWILIO_AUTH_TOKEN = 'test-token-0123456789';
+  const forged = await routeApi('POST', '/api/twilio/voice', { raw: Buffer.from('To=%2B15550001111'), headers: { host: 'x.test', 'x-twilio-signature': 'nope' }, query: new URLSearchParams() });
+  check('phone line: a forged webhook is refused', forged.status, 403);
+  const params = { To: '+15550001111', From: '+919000000000' };
+  const good = await routeApi('POST', '/api/twilio/voice', {
+    raw: Buffer.from(new URLSearchParams(params).toString()),
+    headers: { host: 'x.test', 'x-forwarded-proto': 'https', 'x-twilio-signature': L.twilioSignature('test-token-0123456789', 'https://x.test/api/twilio/voice', params) },
+    query: new URLSearchParams(),
+  });
+  check('phone line: a signed call with no line set up hears "not set up"', good.audio?.toString().includes('not set up'), true);
+  delete process.env.TWILIO_ACCOUNT_SID;
+  delete process.env.TWILIO_AUTH_TOKEN;
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -4,6 +4,8 @@ import { LANGS, LANG_CODES } from '../lib/languages.js';
 import { familyApi } from '../lib/familyApi.js';
 import { Icon, timeAgo } from './ui.jsx';
 import PushSetup from './PushSetup.jsx';
+import ProtectedCall from './ProtectedCall.jsx';
+import PhoneLine from './PhoneLine.jsx';
 
 const MAX_S = 30;
 
@@ -318,6 +320,7 @@ export default function Settings({ state, nav, refresh, onSignOut, onDeleted }) 
         </label>
       </div>
       <ProtectedCall elderName={h.elderName} />
+      <PhoneLine elderName={h.elderName} />
 
       <p className="section-title">Privacy</p>
       <div className="card-f small">

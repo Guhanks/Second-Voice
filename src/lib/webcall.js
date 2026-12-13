@@ -116,7 +116,8 @@ export async function dial({ code, from, onStatus, onSay }) {
 
 /**
  * The elder's side: answer an incoming protected call. Resolves with
- *  - mixed: one MediaStream with BOTH voices (the caller's and the elder's), for Call Guard
+ *  - callerVoice: a MediaStream with ONLY the caller's voice, for Call Guard (privacy:
+ *    the elder's own voice is never sent for checking)
  *  - sayToCaller(text, lang): Second Voice speaks into the call; resolves once the caller heard it
  *  - muteMine(): stop sending the elder's microphone
  *  - hangUp(), and onEnded(fn) for when the caller hangs up
@@ -128,8 +129,7 @@ export async function answer({ id, offer }) {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   const ctx = new Ctx();
   await ctx.resume().catch(() => {});
-  const mix = ctx.createMediaStreamDestination();
-  ctx.createMediaStreamSource(mic).connect(mix);
+  const callerOut = ctx.createMediaStreamDestination();
   let audio = null;
   let channel = null;
   const heard = [];
@@ -138,7 +138,7 @@ export async function answer({ id, offer }) {
   pc.ontrack = (e) => {
     const remote = e.streams[0] || new MediaStream([e.track]);
     audio = playRemote(remote); // the elder hears the caller
-    ctx.createMediaStreamSource(remote).connect(mix); // and Call Guard hears both
+    ctx.createMediaStreamSource(remote).connect(callerOut); // and Call Guard hears only the caller
   };
   pc.ondatachannel = (e) => {
     channel = e.channel;
@@ -175,7 +175,7 @@ export async function answer({ id, offer }) {
   };
 
   return {
-    mixed: mix.stream,
+    callerVoice: callerOut.stream,
     muteMine: () => mic.getTracks().forEach((t) => (t.enabled = false)),
     sayToCaller: (text, lang) =>
       new Promise((resolve) => {

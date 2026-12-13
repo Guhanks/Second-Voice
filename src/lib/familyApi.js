@@ -29,6 +29,9 @@ const call = (path, opts = {}) => api(path, { ...opts, token: familyToken() });
 
 export const familyApi = {
   callLink: () => call('/api/family/call-link', { method: 'POST' }),
+  phoneLine: () => call('/api/family/phone-line'),
+  setPhoneLine: (body) => call('/api/family/phone-line', { method: 'POST', body }),
+  clearPhoneLine: () => call('/api/family/phone-line', { method: 'DELETE' }),
   createHousehold: (body) => api('/api/family/household', { method: 'POST', body }),
   join: (body) => api('/api/family/join', { method: 'POST', body }),
   demo: (orgCode) => api('/api/family/demo', { method: 'POST', body: orgCode ? { orgCode } : {} }),

@@ -76,6 +76,13 @@ CREATE TABLE IF NOT EXISTS alerts (
   seen_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS alerts_by_household ON alerts (household_id, created_at DESC);
+-- The real phone line (phoneLine.js): which family's elder a Twilio call rings. One per server.
+CREATE TABLE IF NOT EXISTS phone_line (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  elder_phone TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS replies (
   id TEXT PRIMARY KEY,
   alert_id TEXT REFERENCES alerts(id) ON DELETE CASCADE,
