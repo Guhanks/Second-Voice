@@ -6,7 +6,13 @@
 //      quota, so stories don't use up Gemini's. 11 languages: not Assamese or Urdu.
 //   2. Gemini TTS (same GEMINI_API_KEY): every other case, and whenever Sarvam fails.
 // If both fail, the phone falls back to its own voice.
-import { isLang } from '../src/lib/languages.js';
+import { createHash } from 'node:crypto';
+import { isLang, LANG_CODES } from '../src/lib/languages.js';
+import { keys, t } from '../src/lib/i18n.js';
+import { SCAMS } from '../src/lib/scams.js';
+import { getDb, now } from './db.js';
+import { geminiKeys, isResting, rejectKey, restKey } from './keys.js';
+import { retryDelayMs } from './gemini.js';
 import { SARVAM, SPEECH, STORY, STYLES } from '../ai/voices.js';
 
 const SARVAM_URL = 'https://api.sarvam.ai/text-to-speech';
@@ -30,12 +36,56 @@ export async function tts(body) {
   if (body?.lang !== undefined && !isLang(body.lang)) return fail(400, 'bad_lang');
   if (body?.style !== undefined && !Object.hasOwn(STYLES, body.style)) return fail(400, 'bad_style');
   const style = body?.style ?? 'calm';
+  // The app's own phrases and stories are voiced once and replayed: the free voice
+  // quota is small, and "How are you feeling today?" is asked every day.
+  const key = cacheable(text, style) ? cacheKey(text, body?.lang, style) : null;
+  const hit = key && cacheGet(key);
+  if (hit) return hit;
+  let out = null;
   if (process.env.SARVAM_API_KEY && SARVAM_LANGS[body?.lang]) {
-    const out = await sarvam(text, body.lang, style);
-    if (out.status === 200) return out;
-    console.warn(`sarvam tts: ${out.body.error}, using Gemini TTS`);
+    out = await sarvam(text, body.lang, style);
+    if (out.status !== 200) console.warn(`sarvam tts: ${out.body.error}, using Gemini TTS`);
   }
-  return synthesize(text, { style: STYLES[style] }); // only the app's own styles and voice
+  if (out?.status !== 200) out = await synthesize(text, { style: STYLES[style] }); // only the app's own styles and voice
+  if (key && out.status === 200) cachePut(key, out);
+  return out;
+}
+
+// ---- Voice cache -------------------------------------------------------------
+// Only text that is the same for everyone: the app's own phrases (with no name
+// filled in) and its scam warnings, in every language, and story paragraphs. A
+// verdict about someone's call or a family message is never kept.
+let phrases = null;
+function cacheable(text, style) {
+  if (style === 'story') return true;
+  if (!phrases) {
+    phrases = new Set();
+    for (const lang of LANG_CODES) for (const k of keys()) phrases.add(t(lang, k).trim());
+    for (const s of SCAMS) for (const said of Object.values(s.say || {})) phrases.add(said.trim());
+  }
+  return phrases.has(text);
+}
+const cacheKey = (text, lang, style) =>
+  createHash('sha256')
+    .update(JSON.stringify([process.env.SARVAM_API_KEY ? [SARVAM_MODEL(), SARVAM_SPEAKER()] : null, MODEL(), VOICE(), STYLES[style], lang || '', text]))
+    .digest('hex');
+const CACHE_MAX = 400; // ~100 MB of short phrases at most
+function cacheGet(k) {
+  try {
+    const row = getDb().prepare('SELECT audio, type FROM tts_cache WHERE k = ?').get(k);
+    return row ? { status: 200, audio: Buffer.from(row.audio), type: row.type } : null;
+  } catch {
+    return null; // the cache must never cost anyone their voice
+  }
+}
+function cachePut(k, out) {
+  try {
+    const db = getDb();
+    db.prepare('INSERT OR REPLACE INTO tts_cache (k, audio, type, created_at) VALUES (?, ?, ?, ?)').run(k, out.audio, out.type, now());
+    db.prepare('DELETE FROM tts_cache WHERE k NOT IN (SELECT k FROM tts_cache ORDER BY created_at DESC LIMIT ?)').run(CACHE_MAX);
+  } catch {
+    /* keep going without the cache */
+  }
 }
 
 /** Text -> speech with Sarvam Bulbul. Any failure is returned, never thrown. */
@@ -116,10 +166,24 @@ export function synthesizeStory(lines) {
   });
 }
 
-async function geminiSpeech({ model, content, speechConfig, timeoutMs }) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return fail(503, 'not_configured');
+// Each key in turn: one whose voice quota is used up rests (keys.js) and the next answers.
+async function geminiSpeech({ model, ...req }) {
+  const keys = geminiKeys();
+  if (!keys.length) return fail(503, 'not_configured');
+  const ready = keys.filter((k) => !isResting(k, model));
+  if (!ready.length) return fail(429, 'rate_limited'); // all used up: the phone speaks instead, at once
+  let last = fail(502, 'upstream_error');
+  for (const key of ready) {
+    last = await geminiSpeechWith(key, { model, ...req });
+    if (last.status === 200) return last;
+    if (last.body.error === 'rate_limited') restKey(key, model, last.retryMs || 60000);
+    else if (last.body.error === 'not_configured') rejectKey(key);
+    else return last; // not a key problem: another key won't help
+  }
+  return last;
+}
 
+async function geminiSpeechWith(key, { model, content, speechConfig, timeoutMs }) {
   let res;
   try {
     res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -139,7 +203,7 @@ async function geminiSpeech({ model, content, speechConfig, timeoutMs }) {
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    if (res.status === 429) return fail(429, 'rate_limited');
+    if (res.status === 429) return { ...fail(429, 'rate_limited'), retryMs: retryDelayMs(detail) };
     if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid/i.test(detail))
       return fail(503, 'not_configured');
     console.error('gemini tts error', model, res.status, detail.slice(0, 500));

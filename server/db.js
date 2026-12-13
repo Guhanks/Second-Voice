@@ -108,6 +108,13 @@ CREATE TABLE IF NOT EXISTS stories (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stories_by_lang ON stories (lang);
+-- Fixed app phrases and story text, voiced once and replayed (never personal text).
+CREATE TABLE IF NOT EXISTS tts_cache (
+  k TEXT PRIMARY KEY,          -- sha256 of voice settings + style + language + text
+  audio BLOB NOT NULL,
+  type TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 -- Each story voiced once (a WAV of a few MB), then replayed from here.
 CREATE TABLE IF NOT EXISTS story_audio (
   id TEXT PRIMARY KEY,         -- the story's id

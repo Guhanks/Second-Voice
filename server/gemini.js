@@ -7,6 +7,8 @@
 
 import { GENERATION, TEXT_MODELS as FALLBACK_MODELS } from '../ai/models.js';
 import { SAFETY } from '../ai/guardrails.js';
+import { geminiKeys, isResting, keyLabel, keyModelPairs, rejectKey, resetKeys, restKey } from './keys.js';
+import { groqJson, groqTranscribe, hasGroq, WHISPER_MODEL } from './groq.js';
 
 export { SAFETY };
 export const models = () => [...new Set([process.env.GEMINI_MODEL, ...FALLBACK_MODELS].filter(Boolean))];
@@ -55,7 +57,56 @@ function logUsage(model, meta) {
   if (usageLog.length > 200) usageLog.shift();
 }
 
-export async function generateJson({
+/**
+ * Gemini first (every key, every model), then Groq if all of them failed or are
+ * resting. Same arguments and answer as before; see geminiRace().
+ */
+export async function generateJson(o) {
+  const t0 = Date.now();
+  const out = geminiKeys().length ? await geminiRace(o) : fail(503, 'not_configured');
+  if (out.status === 200 || !hasGroq() || !FALL_BACK_ON.has(out.body.error)) return out;
+  console.warn(`${o.tag || 'gemini'}: Gemini ${out.body.error}, asking Groq`);
+  const race = out.body.race || { ms: 0, hedgeMs: 0, attempts: [], skipped: [] };
+  const g = await groqFallback(o, race, t0);
+  return g.status === 200 ? g : { ...out, body: { ...out.body, race: { ...race, ms: Date.now() - t0 } } };
+}
+
+// Gemini failures that Groq can stand in for (not a blocked or invalid request).
+const FALL_BACK_ON = new Set(['not_configured', 'rate_limited', 'overloaded', 'upstream_unreachable', 'upstream_error', 'not_found', 'bad_output', 'truncated']);
+
+/** Groq: Whisper for any recording in the request, then gpt-oss for the JSON answer. */
+async function groqFallback({ system, parts, schema, validate }, race, t0) {
+  const attempts = race.attempts.slice();
+  const step = (model, why, startMs, out) =>
+    attempts.push({ model: `groq/${model}`, why, startMs: startMs - t0, ms: Date.now() - startMs, outcome: out.status === 200 ? 'won' : out.body.error });
+  const texts = [];
+  let heard = false;
+  for (const p of parts) {
+    if (p.inlineData) {
+      const s = Date.now();
+      const w = await groqTranscribe(Buffer.from(p.inlineData.data, 'base64'), p.inlineData.mimeType);
+      step(WHISPER_MODEL, 'fallback', s, w);
+      if (w.status !== 200) return { ...w, body: { ...w.body, race: { ...race, attempts, ms: Date.now() - t0 } } };
+      heard = true;
+      texts.push(`Speech-to-text of the recording (Whisper; it may contain mistakes; language heard: ${w.body.language}):\n"${w.body.transcript}"`);
+    } else if (typeof p.text === 'string') texts.push(p.text);
+  }
+  const s = Date.now();
+  const out = await groqJson({
+    system: heard
+      ? `${system}\n\nThis time you receive a speech-to-text transcript of the recording instead of the audio. Use it as the transcript, as given; judge clarity from it (empty or garbled means "unclear").`
+      : system,
+    text: texts.join('\n\n'),
+    schema,
+    validate,
+  });
+  step(out.model || 'chat', 'fallback', s, out);
+  const body = { ...out.body, race: { ...race, attempts, ms: Date.now() - t0 } };
+  if (out.status !== 200) return { ...out, body };
+  return { status: 200, body: { ...body, model: `groq/${out.model}`, tokens: out.usage, asked: attempts.length } };
+}
+
+async function geminiRace({
   system,
   parts,
   schema,
@@ -65,18 +116,19 @@ export async function generateJson({
   hedgeMs = 5000,
   tag = 'gemini',
 }) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return fail(503, 'not_configured');
-
-  // Models that just said "quota used up" are skipped for a while, so a live call
-  // isn't spent waiting on them; if every model is resting, try them all anyway.
-  const all = models();
-  const ready = all.filter((m) => !(coolUntil.get(m) > Date.now()));
+  // Every key x model pair. One whose quota is used up is skipped for a while, so a
+  // live call isn't spent waiting on it; if every pair is resting, Groq answers
+  // (or, without Groq, they are all tried anyway).
+  const all = keyModelPairs(models());
+  const ready = all.filter((p) => !isResting(p.key, p.model));
+  if (!ready.length && hasGroq())
+    return { ...fail(429, 'rate_limited'), body: { error: 'rate_limited', race: { ms: 0, hedgeMs, attempts: [], skipped: all.map((p) => ({ model: p.model, key: keyLabel(p.key), outcome: 'resting' })) } } };
   // A model that was just overloaded or too slow goes to the back of the line for a
   // while: the next request goes straight to the model that is answering today.
-  const benched = (m) => benchUntil.get(m) > Date.now();
+  const benched = (p) => benchUntil.get(p.model) > Date.now();
   const pool = ready.length ? ready : all;
-  const queue = [...pool.filter((m) => !benched(m)), ...pool.filter(benched)];
+  const queue = [...pool.filter((p) => !benched(p)), ...pool.filter(benched)];
+  const several = geminiKeys().length > 1;
   const t0 = Date.now();
   const deadline = t0 + firstTimeoutMs + laterTimeoutMs;
 
@@ -84,7 +136,7 @@ export async function generateJson({
   // or fallback after a failure), when, for how long, and how it ended. Returned with
   // failures too, so the phone can show why it fell back to its own questions.
   const attempts = [];
-  const skipped = all.filter((m) => !pool.includes(m)).map((model) => ({ model, outcome: 'resting' }));
+  const skipped = all.filter((p) => !pool.includes(p)).map((p) => ({ model: p.model, ...(several && { key: keyLabel(p.key) }), outcome: 'resting' }));
   const raceOf = () => ({ ms: Date.now() - t0, hedgeMs, attempts: attempts.map((a) => ({ ...a })), skipped });
 
   // Hedged requests: if a model hasn't answered after `hedgeMs` (a slow or
@@ -119,10 +171,10 @@ export async function generateJson({
         if (!inflight) finish(last);
         return;
       }
-      const model = queue.shift();
+      const { key, model } = queue.shift();
       const ctl = new AbortController();
       const timeoutMs = Math.min(started++ ? laterTimeoutMs : firstTimeoutMs, left);
-      const a = { model, why, startMs: Date.now() - t0, timeoutMs };
+      const a = { model, ...(several && { key: keyLabel(key) }), why, startMs: Date.now() - t0, timeoutMs };
       attempts.push(a);
       running.set(ctl, a);
       inflight += 1;
@@ -137,8 +189,15 @@ export async function generateJson({
         // model, tokens and how many models were asked: shown under "How Second Voice decided".
         if (out.status === 200) return finish({ status: 200, body: { ...out.body, model, tokens: out.usage, asked: started } });
         last = out;
-        if (out.body.error === 'rate_limited') coolUntil.set(model, Date.now() + (out.retryMs || 60000));
+        if (out.body.error === 'rate_limited') restKey(key, model, out.retryMs || 60000);
         if (out.body.error === 'overloaded' || out.body.error === 'upstream_unreachable') bench(model);
+        if (out.body.error === 'not_configured' && queue.some((p) => p.key !== key)) {
+          // This key was refused, but there are others: set it aside and carry on.
+          rejectKey(key);
+          for (let i = queue.length - 1; i >= 0; i--) if (queue[i].key === key) queue.splice(i, 1);
+          console.warn(`${tag}: ${keyLabel(key)} refused, trying the next key`);
+          return launch('fallback');
+        }
         if (!RETRYABLE.has(out.body.error)) {
           // Bad key, blocked content: another model won't help. But a request already
           // running (a hedge) may still answer, so let it finish first.
@@ -147,14 +206,14 @@ export async function generateJson({
           if (!inflight) finish(out);
           return;
         }
-        console.warn(`${tag}: ${model} -> ${out.body.error}, trying next model`);
+        console.warn(`${tag}: ${model}${several ? ` (${keyLabel(key)})` : ''} -> ${out.body.error}, trying next`);
         launch('fallback');
       });
       clearTimeout(hedge);
       if (hedgeMs > 0 && queue.length)
         hedge = setTimeout(() => {
           if (!done && inflight < 2) {
-            console.warn(`${tag}: ${model} slow after ${hedgeMs} ms, asking ${queue[0]} too`);
+            console.warn(`${tag}: ${model} slow after ${hedgeMs} ms, asking ${queue[0].model} too`);
             launch('hedge');
           }
         }, hedgeMs);
@@ -163,15 +222,14 @@ export async function generateJson({
   });
 }
 
-// model -> time until which it is skipped after a 429 (in memory only)
-const coolUntil = new Map();
+// (key, model) -> resting after a 429: see keys.js
 // model -> time until which it is tried last (overloaded, timed out or overtaken)
 const benchUntil = new Map();
 const BENCH_MS = 90000;
 const bench = (model) => benchUntil.set(model, Date.now() + BENCH_MS);
 /** Tests only. */
 export const resetModelHealth = () => {
-  coolUntil.clear();
+  resetKeys();
   benchUntil.clear();
 };
 /** How long Google asks us to wait: its RetryInfo, or longer for a daily quota. */

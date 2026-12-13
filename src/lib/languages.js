@@ -38,6 +38,28 @@ const BLOCKS = [
   [0xfe70, 0xfeff, 'ur'],
 ];
 
+const SCRIPT_OF = { hi: 'deva', mr: 'deva', bn: 'beng', as: 'beng' }; // the rest: the language code itself
+
+/**
+ * Share of the letters in `text` written in `lang`'s script (0..1). English counts
+ * Latin letters. Used to catch a "Kannada" story that came back in English.
+ */
+export function scriptShare(text, lang) {
+  const want = lang === 'en' ? 'latin' : SCRIPT_OF[lang] || lang;
+  let mine = 0;
+  let letters = 0;
+  for (const ch of String(text || '')) {
+    const cp = ch.codePointAt(0);
+    let tag = null;
+    if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) tag = 'latin';
+    else tag = BLOCKS.find(([lo, hi]) => cp >= lo && cp <= hi)?.[2] || null;
+    if (!tag) continue;
+    letters++;
+    if (tag === want) mine++;
+  }
+  return letters ? mine / letters : 0;
+}
+
 const MARATHI = /(आहे|नाही|मला|माझ्या|माझे|माझा|तुम्ही|सांगितल|केलं|केले|झालं|झाले|आणि|पाहिजे|म्हणाल|काय)/g;
 const HINDI = /(है|हैं|नहीं|मुझे|मेरे|मेरा|क्या|और|था|थी|रहा|कहा|बोला)/g;
 // ৰ and ৱ exist only in Assamese; the words are common Assamese function words.

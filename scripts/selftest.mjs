@@ -543,6 +543,21 @@ check('...the story voice is one of them', (await tts({ text: 'hi', style: 'stor
   out = await tts({ text: 'kahani', lang: 'hi' });
   check('...credits used up: Gemini TTS is asked instead', `${seen[0].includes('sarvam')} ${out.body.error}`, 'true not_configured');
   delete process.env.SARVAM_API_KEY;
+  // The voice cache: an app phrase is voiced once, then replayed; personal text never kept.
+  process.env.GEMINI_API_KEY = 'test';
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: Buffer.from('RIFF-phrase').toString('base64'), mime_type: 'audio/wav' }] }] });
+  };
+  const ask = t('kn', 'checkinAsk');
+  await tts({ text: ask, lang: 'kn' });
+  out = await tts({ text: ask, lang: 'kn' });
+  check('voice cache: "How are you feeling today?" is voiced once, then replayed', `${calls} ${out.audio}`, '1 RIFF-phrase');
+  await tts({ text: 'The caller from 98765 43210 asked for your OTP.', lang: 'en' });
+  await tts({ text: 'The caller from 98765 43210 asked for your OTP.', lang: 'en' });
+  check("...a verdict about someone's call is never kept", calls, 3);
+  delete process.env.GEMINI_API_KEY;
   globalThis.fetch = keepFetch;
 }
 {
@@ -576,6 +591,78 @@ check('...the story voice is one of them', (await tts({ text: 'hi', style: 'stor
   check('...nor when it was hard to hear', routeIntent({ ...ok, clarity: 'unclear' }), 'check');
   check('...nor a long description', routeIntent({ ...ok, transcript: 'x '.repeat(100) }), 'check');
   check('...an unknown shortcut is a check', routeIntent({ ...ok, intent: 'delete_everything' }), 'check');
+
+  // ---- Several Gemini keys, then Groq ----
+  const verdictJson = { risk: 'scam', scam_type: 'digital_arrest', reason: 'r', summary: 's', spoken_reply: 'Hang up now.', reply_language: 'en' };
+  const geminiOk = (v) => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(v) }] } }] });
+  let seen = [];
+  let keyState = {}; // key -> 'ok' | 'quota' | 'bad'
+  let groqWhisper = 'Police called, they want the OTP';
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes('api.groq.com')) {
+      seen.push(u.includes('/audio/') ? 'groq:whisper' : 'groq:chat');
+      if (u.includes('/audio/')) return Response.json({ text: groqWhisper, language: 'english' });
+      const body = JSON.parse(init.body);
+      seen.push(`schema:${body.response_format.json_schema.strict}`);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ ...verdictJson, transcript: groqWhisper, language: 'en', clarity: 'clear', intent: 'check' }) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
+    }
+    const key = init.headers?.['x-goog-api-key'];
+    seen.push(key);
+    if (keyState[key] === 'quota') return new Response('{"error":{"status":"RESOURCE_EXHAUSTED"}}', { status: 429 });
+    if (keyState[key] === 'bad') return new Response('API key not valid', { status: 400 });
+    return geminiOk(verdictJson);
+  };
+  const keep = { keys: process.env.GEMINI_API_KEYS, groq: process.env.GROQ_API_KEY };
+  process.env.GEMINI_API_KEY = 'k1';
+  process.env.GEMINI_API_KEYS = 'k1, k2,k3';
+  delete process.env.GROQ_API_KEY;
+  resetHealth();
+  keyState = { k1: 'quota' };
+  let v = await analyze({ transcript: 'CBI officer on video call says digital arrest', lang: 'en' });
+  check('several keys: key 1 used up, key 2 answers', `${v.status} ${seen.join(',')}`, `200 k1,k1,k1,k2`);
+  seen = [];
+  v = await analyze({ transcript: 'CBI officer on video call says digital arrest', lang: 'en' });
+  check('...the next check skips the used-up key: no waiting', seen.join(','), 'k2');
+  check('...the tech trace names the key, never the key itself', JSON.stringify(v.body.trace.race).includes('"key 2"') && !JSON.stringify(v.body).includes('"k2"'), true);
+  resetHealth();
+  seen = [];
+  keyState = { k1: 'bad' };
+  v = await analyze({ transcript: 'CBI officer on video call says digital arrest', lang: 'en' });
+  check('...a refused key is set aside, the next key answers', `${v.status} ${seen.join(',')}`, '200 k1,k2');
+
+  process.env.GROQ_API_KEY = 'gq';
+  resetHealth();
+  seen = [];
+  keyState = { k1: 'quota', k2: 'quota', k3: 'quota' };
+  v = await analyze({ transcript: 'CBI officer on video call says digital arrest', lang: 'en' });
+  check('every Gemini key used up: Groq answers', `${v.status} ${v.body.trace.model} ${v.body.risk}`, '200 groq/openai/gpt-oss-120b scam');
+  check('...with a strict JSON schema', seen.includes('schema:true'), true);
+  seen = [];
+  v = await analyze({ transcript: 'CBI officer on video call says digital arrest', lang: 'en' });
+  check('...and the next check goes straight to Groq', seen.join(','), 'groq:chat,schema:true');
+  v = await analyze({ transcript: 'The bank manager called, all fine', lang: 'en' });
+  check('...Groq answers still pass the guardrails', v.body.trace.rules.some((r) => r.id === 'authority_floor'), true);
+
+  seen = [];
+  v = await listen({ audio: Buffer.from(encodeWav(new Float32Array(16000))), params: { mode: 'describe' } });
+  check('a recording, Gemini used up: Whisper hears it, Groq judges it', `${v.status} ${seen.slice(0, 2).join(',')} ${v.body.transcript}`, `200 groq:whisper,groq:chat ${groqWhisper}`);
+  v = await transcribe({ audio: Buffer.from(encodeWav(new Float32Array(16000))).toString('base64'), mime: 'audio/wav', lang: 'en' });
+  check('/api/transcribe: Whisper when Gemini is used up', `${v.status} ${v.body.model} ${v.body.language}`, '200 groq/whisper-large-v3 en');
+
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEYS;
+  resetHealth();
+  v = await analyze({ transcript: 'CBI officer on video call says digital arrest', lang: 'en' });
+  check('only a Groq key: the check still works', `${v.status} ${v.body.trace.model}`, '200 groq/openai/gpt-oss-120b');
+  const { toJsonSchema } = await import('../server/groq.js');
+  check('Gemini schema -> strict JSON schema', JSON.stringify(toJsonSchema({ type: 'OBJECT', properties: { a: { type: 'STRING', enum: ['x'] }, b: { type: 'ARRAY', items: { type: 'BOOLEAN' } } } })), '{"type":"object","properties":{"a":{"type":"string","enum":["x"]},"b":{"type":"array","items":{"type":"boolean"}}},"required":["a","b"],"additionalProperties":false}');
+  if (keep.keys === undefined) delete process.env.GEMINI_API_KEYS;
+  else process.env.GEMINI_API_KEYS = keep.keys;
+  if (keep.groq === undefined) delete process.env.GROQ_API_KEY;
+  else process.env.GROQ_API_KEY = keep.groq;
+  process.env.GEMINI_API_KEY = 'test';
+  resetHealth();
   delete process.env.GEMINI_API_KEY;
   globalThis.fetch = keepFetch;
 }
@@ -589,6 +676,11 @@ check('...the story voice is one of them', (await tts({ text: 'hi', style: 'stor
   check('a story with three paragraphs is fine', isStory(ok), true);
   check("...a paragraph too long to show and voice isn't", isStory({ ...ok, paragraphs: [n('a'), n('b'), n('x'.repeat(600))] }), false);
   check('...nor one with no tip', isStory({ ...ok, tip: undefined }), false);
+  const { inLanguage } = await import('../server/stories.js');
+  const kn = { title: 'ಶಾರದಮ್ಮನ ವಿಡಿಯೋ ಕಾಲ್', paragraphs: [{ lines: [{ who: 'narrator', text: 'ಅವರು ಟೀ ಕುಡೀತಾ ಇದ್ರು. ಆಗ phone ಬಂತು, CBI ಅಂತ ಹೇಳಿದ.' }] }], tip: 'OTP ಯಾರಿಗೂ ಹೇಳಬೇಡಿ.' };
+  check('a Kannada story in Kannada script (with OTP, CBI, phone) is Kannada', inLanguage(kn, 'kn'), true);
+  check("...one that came back in English isn't served to Kannada listeners", inLanguage({ ...kn, title: 'Sharadamma avara video call', paragraphs: [{ lines: [{ who: 'narrator', text: 'You know Sharadamma from Jayanagar. She was having tea.' }] }], tip: 'Never share the OTP.' }, 'kn'), false);
+  check('...nor one in Tamil', inLanguage({ ...kn, title: 'சாரதாம்மா', paragraphs: [{ lines: [{ who: 'narrator', text: 'அவங்க டீ குடிச்சிட்டு இருந்தாங்க.' }] }], tip: 'யாருக்கும் சொல்லாதீங்க.' }, 'kn'), false);
   check('...nor one with a speaker we have no voice for', isStory({ ...ok, paragraphs: [n('a'), n('b'), { lines: [{ who: 'elder', text: 'hi' }] }] }), false);
   const lines = [
     { who: 'narrator', text: 'The phone rang. <short pause> It was not her son.' },

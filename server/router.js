@@ -50,6 +50,8 @@ import { listenTo, publish } from './live.js';
 import { checkNumber, deviceViewer, familyViewer, partnerViewer, reportNumber, topNumbers } from './numbers.js';
 import { notifyMissedCheckins, recordCheckin } from './checkin.js';
 import { nextStory, storyAudio } from './stories.js';
+import { geminiKeys, hasGemini } from './keys.js';
+import { hasGroq } from './groq.js';
 import { createDemoHousehold } from './demo.js';
 import { createDemoOrg } from './partnerDemo.js';
 import {
@@ -76,7 +78,9 @@ export function health() {
     status: 200,
     body: {
       ok: true,
-      gemini: Boolean(process.env.GEMINI_API_KEY),
+      gemini: hasGemini() || hasGroq(), // the AI can answer (Gemini, or Groq as the fallback)
+      geminiKeys: geminiKeys().length,
+      groq: hasGroq(),
       telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN),
       // Family replies read back from Telegram: only on a single-family install.
       telegramReplies: Boolean(process.env.TELEGRAM_BOT_TOKEN) && process.env.TELEGRAM_REPLIES === 'on',

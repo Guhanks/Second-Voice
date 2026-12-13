@@ -66,6 +66,8 @@ Copy `.env.example` to `.env`:
 | `GEMINI_MODEL` | A model to try first | `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` |
 | `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | The natural voice when a phone has none for the language | `gemini-3.8-flash-lite-tts`, voice `Sulafat` |
 | `GEMINI_STORY_TTS_MODEL` / `GEMINI_STORY_VOICE` / `GEMINI_CALLER_VOICE` | Story time: each story voiced once as a radio play (storyteller + scam caller) and kept | `gemini-3.8-flash-tts`, `Sulafat`, `Orus` |
+| `GEMINI_API_KEYS` | Optional. More Gemini keys, comma-separated; when one key's quota is used up the next takes over (`server/keys.js`) | none |
+| `GROQ_API_KEY` | Optional. Last resort when every Gemini key is used up: Whisper (speech-to-text) + gpt-oss (verdict), same guardrails (`server/groq.js`) | none |
 | `SARVAM_API_KEY` / `SARVAM_MODEL` / `SARVAM_SPEAKER` | Optional. Sarvam Bulbul voices the 11 Indian languages it supports (not Assamese or Urdu), including Story time; Gemini TTS answers if it fails | off; `bulbul:v3`, Sarvam's default speaker |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Pin the push-notification keys (needed on hosts whose disk resets) | Generated on first start and stored in the database |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Optional extra alert channel. The bot only writes to chats listed here or in `TELEGRAM_ALLOWED_CHAT_IDS`; reading replies back needs `TELEGRAM_REPLIES=on` (single-family installs only) | Not used; the Family app's push alerts are the main channel |
