@@ -277,7 +277,8 @@ export async function afterVerdict(io, { settings, verdict, transcript, lang, de
   const name = settings.contactName?.trim() || (demoCase ? 'Priya' : '');
   // Call Guard: the call may still be on speaker, so only a tap answers. A caller
   // saying "no, don't tell anyone" must not be able to stop the family alert.
-  const buttonsOnly = verdict.live === true;
+  // Once Second Voice has ended the call itself (protected call), voice is safe again.
+  const buttonsOnly = verdict.live === true && verdict.callEnded !== true;
 
   // 3a. Golden hour: has a code, PIN or app already gone to the caller? ---------
   let atRisk = false;

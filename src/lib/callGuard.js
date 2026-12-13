@@ -186,6 +186,8 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
     reply_language: last.reply_language,
     source: 'guard',
     live: true,
+    // A protected call that Second Voice ends itself (scam + goodbye, below): voice answers are safe after.
+    callEnded: Boolean(io.toCaller) && last.risk === 'scam' && settings.guardSpeaks !== false,
     model: last.model,
     tokens: last.tokens,
     asked: last.asked,

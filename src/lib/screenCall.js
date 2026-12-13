@@ -125,6 +125,7 @@ export async function afterBlocked(io, { settings, verdict: v }) {
     reply_language: lang,
     source: 'guard',
     live: true,
+    callEnded: true, // blocked before it rang: the caller is gone, so voice answers are safe
     model: v.model,
     tokens: v.tokens,
     rules: v.rules,
