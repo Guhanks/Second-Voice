@@ -18,9 +18,10 @@
   grid-template-columns: repeat(4, 1fr);
   height: calc(76px + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
-  background: rgba(10, 15, 28, 0.94);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(10px);
   border-top: 1px solid var(--border);
+  box-shadow: 0 -2px 10px rgba(31, 22, 18, 0.04);
 }
 :where(.app) .tab {
   display: flex;
@@ -40,8 +41,11 @@
 :where(.app) .tab.on {
   color: var(--accent);
 }
-:where(.app) .tab.on .tab-icon {
-  filter: drop-shadow(0 0 8px rgba(255, 200, 61, 0.45));
+/* Active tab: not colour alone, also a tinted cell and a top bar. 8.2:1 */
+:where(.app) .tab.on {
+  font-weight: 700;
+  background: var(--accent-soft);
+  box-shadow: inset 0 4px 0 var(--accent);
 }
 
 /* ---------- Shared page layout ---------- */
@@ -60,10 +64,17 @@
   font-size: 22px;
   margin: 0 0 6px;
 }
+:where(.app) .page h1,
+:where(.app) .page h2 {
+  font-family: var(--font-head);
+  font-weight: 700;
+  color: var(--accent); /* 9.1:1 */
+}
 :where(.app) .page > section,
 :where(.app) .page > form {
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  background: var(--surface);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow);
   border-radius: 22px;
   padding: 18px 20px 22px;
   margin-top: 18px;
@@ -75,9 +86,9 @@
   margin-top: 4px;
 }
 :where(.app) .page button.secondary {
-  background: transparent;
+  background: var(--surface);
   color: var(--fg);
-  border: 2px solid #33405f;
+  border: 2px solid var(--outline);
 }
 :where(.app) .sr-only {
   position: absolute;
@@ -107,8 +118,9 @@
   }
 }
 :where(.app) .stat-tile {
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  background: var(--surface);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow);
   border-radius: 18px;
   padding: 16px;
   display: flex;
@@ -126,7 +138,7 @@
   color: var(--muted);
 }
 :where(.app) .stat-tile.tone-scam .stat-tile-value {
-  color: #ff8a8c;
+  color: var(--error); /* 6.5:1 */
 }
 :where(.app) .page > section.empty {
   text-align: center;
@@ -159,7 +171,7 @@
 :where(.app) .hbar-track {
   height: 18px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   overflow: hidden;
 }
 :where(.app) .hbar-fill {
@@ -191,14 +203,14 @@
   font-size: 15px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1.5px solid #33405f;
-  background: transparent;
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
   color: var(--muted);
 }
 :where(.app) .chip.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: #1a1200;
+  color: var(--on-accent);
   font-weight: 700;
 }
 :where(.app) .checks {
@@ -213,7 +225,7 @@
   border-inline-start: 6px solid var(--sus-1);
   border-radius: 14px;
   padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--bg);
 }
 :where(.app) .check.risk-scam {
   border-inline-start-color: var(--scam-2);
@@ -235,15 +247,16 @@
   font-weight: 800;
   padding: 3px 12px;
   border-radius: 999px;
-  color: #111;
-  background: var(--sus-2);
+  color: var(--sus-ink); /* 8.2:1 */
+  background: var(--sus-soft);
 }
 :where(.app) .pill.risk-scam {
   background: var(--scam-2);
-  color: #fff;
+  color: #fff; /* 6.5:1 */
 }
 :where(.app) .pill.risk-safe {
-  background: var(--safe-2);
+  background: var(--safe-soft);
+  color: var(--safe-ink); /* 8.6:1 */
 }
 :where(.app) .check-type {
   margin-top: 8px;
@@ -267,12 +280,12 @@
   font-size: 13px;
   padding: 2px 10px;
   border-radius: 999px;
-  border: 1px solid #33405f;
+  border: 1px solid var(--outline);
   color: var(--muted);
 }
 :where(.app) .tag.ok {
   border-color: var(--safe-1);
-  color: var(--safe-2);
+  color: var(--safe-ink);
 }
 
 /* ---------- Guide ---------- */
@@ -298,13 +311,14 @@
   margin-top: 18px;
 }
 :where(.app) .scam {
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  background: var(--surface);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow);
   border-radius: 18px;
   overflow: hidden;
 }
 :where(.app) .scam.open {
-  border-color: rgba(255, 200, 61, 0.45);
+  border-color: var(--accent);
 }
 :where(.app) .scam-head {
   display: flex;
@@ -343,7 +357,7 @@
 }
 :where(.app) .speak-btn.on {
   background: var(--accent);
-  color: #1a1200;
+  color: var(--on-accent);
 }
 :where(.app) .scam-body {
   padding: 0 18px 16px;
@@ -356,7 +370,8 @@
   font-size: 15px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--green); /* eyebrow, 9.6:1 */
   margin: 14px 0 4px;
 }
 :where(.app) .scam-body ul {
@@ -380,8 +395,8 @@
   gap: 10px;
   min-height: 64px;
   padding: 12px 18px;
-  border-radius: 18px;
-  border: 2px solid #33405f;
+  border-radius: 16px;
+  border: 2px solid var(--outline);
   color: var(--fg);
   background: var(--surface);
   text-decoration: none;
@@ -391,7 +406,7 @@
 :where(.app) .action-btn.primary {
   background: var(--yes);
   border-color: var(--yes);
-  color: #04210f;
+  color: #fff; /* 9.6:1 */
 }
 /* Shows a number without dialing it (HELPLINE.canDial = false). */
 :where(.app) .action-btn.info {
@@ -423,8 +438,8 @@
   padding: 16px 20px;
   border-radius: 20px;
   border: 2px solid var(--yes);
-  background: rgba(47, 209, 107, 0.12);
-  color: var(--fg);
+  background: var(--green-soft);
+  color: var(--on-green-soft); /* 8.6:1 */
   font-weight: 750;
   font-size: 22px;
   text-align: start;
@@ -461,10 +476,10 @@
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: #33405f;
+  background: var(--border);
 }
 :where(.app) .steps li.done {
-  background: var(--accent-deep);
+  background: rgba(124, 45, 18, 0.45);
 }
 :where(.app) .steps li.now {
   background: var(--accent);
@@ -495,14 +510,15 @@
   gap: 2px;
   padding: 14px;
   border-radius: 14px;
-  border: 2px solid #33405f;
-  background: #0d1426;
+  border: 2px solid var(--outline);
+  background: var(--surface);
   color: var(--fg);
   text-align: start;
 }
 :where(.app) .lang-tile.on {
   border-color: var(--accent);
-  background: rgba(255, 200, 61, 0.12);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 :where(.app) .lang-native {
   font-size: 22px;
@@ -534,14 +550,14 @@
   border-radius: 16px;
   font-weight: 800;
   font-size: 20px;
-  border: 2px solid #33405f;
-  background: transparent;
+  border: 2px solid var(--outline);
+  background: var(--surface);
   color: var(--fg);
 }
 :where(.app) .wiz-nav button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #1a1200;
+  color: var(--on-accent); /* 9.4:1 */
 }
 
 /* Wizard: "my family will connect this phone" (recommended path) and advanced Telegram */
@@ -566,7 +582,7 @@
 }
 :where(.app) .wiz-choice .primary {
   background: var(--accent);
-  color: #1a1200;
+  color: var(--on-accent);
   border: 0;
   border-radius: 16px;
   min-height: 64px;

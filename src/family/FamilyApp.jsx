@@ -41,7 +41,7 @@ export default function FamilyApp() {
   }, []);
 
   useEffect(() => {
-    setManifest('/family.webmanifest', '#f4f2ec');
+    setManifest('/family.webmanifest', '#FFFBF5');
     document.title = 'Second Voice Family';
     registerSW();
     familyApi.health().then(setHealth).catch(() => {});

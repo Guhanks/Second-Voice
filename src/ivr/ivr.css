@@ -7,10 +7,11 @@
   align-items: flex-start;
   justify-content: center;
   padding: 40px 20px;
-  background: radial-gradient(circle at 30% 20%, #1d2a48, #0a0f1c 70%);
-  color: #fff;
+  background: #fffbf5;
+  color: #1f1612;
   font-size: 16px;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Poppins', system-ui, 'Noto Sans', 'Noto Sans Tamil', 'Noto Sans Devanagari', 'Noto Nastaliq Urdu',
+    sans-serif;
 }
 
 .ivr-phone {
@@ -19,7 +20,7 @@
   border-radius: 46px 46px 56px 56px;
   background: linear-gradient(160deg, #3a3f4a, #1b1e24);
   box-shadow:
-    0 30px 60px rgba(0, 0, 0, 0.55),
+    0 16px 36px rgba(31, 22, 18, 0.22),
     inset 0 2px 0 rgba(255, 255, 255, 0.12);
 }
 .ivr-speaker {
@@ -96,7 +97,7 @@
   background: #1f9d55;
 }
 .ivr-end {
-  background: #c8102e;
+  background: #ba1a1a;
 }
 .ivr-end span {
   display: inline-block;
@@ -139,11 +140,13 @@
   opacity: 0.7;
   min-height: 11px;
 }
+/* Keys sit on the dark device body, so the focus ring pairs terracotta with a light halo to stay visible. */
 .ivr-key:focus-visible,
 .ivr-call:focus-visible,
 .ivr-end:focus-visible {
-  outline: 3px solid #ffc83d;
+  outline: 3px solid #ffedd5;
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px #7c2d12;
 }
 
 .ivr-side {
@@ -153,8 +156,9 @@
   gap: 16px;
 }
 .ivr-note {
-  background: #fff;
-  color: #1b2333;
+  background: #ffffff;
+  color: #1f1612;
+  border: 1px solid #e2d5c8;
   border-radius: 20px;
   padding: 22px 24px;
   max-width: 480px;
@@ -162,43 +166,57 @@
 .ivr-note h1 {
   margin: 8px 0 10px;
   font-size: 24px;
+  font-family: 'Playfair', Georgia, serif;
+  font-weight: 700;
+  color: #7c2d12;
 }
 .ivr-note p {
   margin: 0 0 10px;
   font-size: 16px;
   line-height: 1.5;
-  color: #3d4656;
+  color: #574942;
 }
 .ivr-badge {
   display: inline-block;
   padding: 3px 10px;
   border-radius: 999px;
-  background: #fff3cd;
-  color: #6b4e00;
+  background: #ffedd5;
+  color: #431407;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .ivr-caller {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin: 14px 0 8px;
-  font-weight: 700;
+  font-weight: 600;
+  color: #1b4d3e;
 }
 .ivr-caller select {
   font: inherit;
   font-size: 16px;
   font-weight: 500;
   padding: 10px 12px;
-  border-radius: 12px;
-  border: 1.5px solid #c9d0dc;
+  border-radius: 8px;
+  border: 1.5px solid #8a776d;
+  background: #ffffff;
+  color: #1f1612;
+}
+.ivr-caller select:focus-visible,
+.ivr-link:focus-visible {
+  outline: 3px solid #7c2d12;
+  outline-offset: 2px;
 }
 .ivr-hint {
   font-size: 14px;
 }
 .ivr-link {
-  color: #1b4fd1;
-  font-weight: 700;
+  color: #7c2d12;
+  font-weight: 600;
+}
+.ivr-link:hover {
+  color: #1b4d3e;
 }
 .ivr-log {
   margin: 0;
@@ -211,20 +229,22 @@
 .ivr-log li {
   padding: 10px 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.08);
-  border-left: 4px solid #6c7a96;
+  background: #ffffff;
+  color: #1f1612;
+  border: 1px solid #e2d5c8;
+  border-left: 4px solid #8a776d;
   font-size: 14px;
   line-height: 1.4;
 }
 .ivr-log li.scam {
-  border-left-color: #e5383b;
+  border-left-color: #ba1a1a;
 }
 .ivr-log li.suspicious,
 .ivr-log li.warn {
-  border-left-color: #f59f00;
+  border-left-color: #b45309;
 }
 .ivr-log li.safe {
-  border-left-color: #51cf66;
+  border-left-color: #1b4d3e;
 }
 @media (prefers-reduced-motion: reduce) {
   .ivr-rec {

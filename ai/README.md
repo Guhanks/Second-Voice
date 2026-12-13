@@ -11,6 +11,9 @@ ai/
     check-in.md          the daily "How are you feeling today?"
     yes-no.md            one spoken yes / no answer
     transcribe.md        speech to text, in the elder's own script
+    family-setup.md      family sign-up by voice: spoken details -> form fields
+                         (checked by rules in server/setupFill.js)
+  assistant.js           the assistant's name ("Saathi") and its wake words ("Hey Saathi")
     story-writer.md      Story time: who the storyteller is
     story.md             Story time: how to write one scam story
   guardrails.js     Safety rules in code, around the AI

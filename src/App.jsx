@@ -130,7 +130,7 @@ export default function App() {
   const demoIndex = useRef(Number(params.get('case') || 0));
 
   useEffect(() => {
-    setManifest('/app.webmanifest', '#0a0f1c');
+    setManifest('/app.webmanifest', '#FFFBF5');
     document.title = 'Second Voice';
     registerSW();
     deviceApi.health().then(setHealth).catch(() => {});

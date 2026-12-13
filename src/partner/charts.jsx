@@ -6,9 +6,9 @@ import { useState } from 'react';
 
 export const RISK_COLOR = { safe: '#187a43', suspicious: '#d08a00', scam: '#c8102e' };
 export const RISK_LABEL = { safe: 'Looked safe', suspicious: 'Be careful', scam: 'Scam' };
-const INK = '#14213d';
-const SOFT = '#b9c1d1'; // de-emphasised earlier weeks
-const GRID = '#ebe7dc';
+const INK = '#7c2d12'; // terracotta (primary)
+const SOFT = '#d6c3b6'; // de-emphasised earlier weeks
+const GRID = '#ebe0d4';
 
 const dayLabel = (t) => new Date(t).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 

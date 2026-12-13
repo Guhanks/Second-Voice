@@ -18,7 +18,7 @@ const Ic = ({ d }) => (
 
 export default function Landing() {
   useEffect(() => {
-    setManifest('/app.webmanifest', '#0a0f1c');
+    setManifest('/app.webmanifest', '#FFFBF5');
     document.title = 'Second Voice: a second opinion for anyone being talked out of their money';
     registerSW();
   }, []);
@@ -123,8 +123,8 @@ export default function Landing() {
                 <b>The screen turns red and the phone buzzes:</b> “End the call now.”
               </li>
               <li>
-                <b>It speaks to the caller, in the caller’s language:</b> “This call sounds like a fraud. Police and banks never
-                ask for money or an OTP over the phone.”
+                <b>It ends the call politely, in the caller’s language:</b> “Sorry, we are a little busy right now and can’t
+                talk. Thank you, goodbye.”
               </li>
               <li>
                 <b>It tells your parent, in theirs,</b> to hang up, then asks “Shall I tell Priya?”
