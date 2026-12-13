@@ -18,6 +18,7 @@ import { LANG_CODES, LANGS, isLang } from '../src/lib/languages.js';
 import { generateJson } from './gemini.js';
 import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
 import { PROMPTS } from '../ai/prompts.js';
+import { ASSISTANT } from '../ai/assistant.js';
 
 export { MAX_AUDIO_B64 };
 const MAX_TEXT = 1000;
@@ -51,6 +52,8 @@ export async function setupFill(body) {
     if (!transcript) return fail(422, 'nothing_heard');
   }
   if (transcript.length > MAX_TEXT) return fail(413, 'text_too_long');
+  transcript = withoutAssistantWords(transcript); // "Hey Saathi … Saathi over" is not a detail
+  if (!transcript) return fail(422, 'nothing_heard');
 
   const rules = readByRules(transcript);
   const out = await generateJson({
@@ -216,6 +219,17 @@ export function readByRules(transcript) {
   if (pick) fields.elderLang = pick;
 
   return { fields, languagesNamed };
+}
+
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+const ALT = (list) => [...list].sort((a, b) => b.length - a.length).map(esc).join('|');
+const ASSISTANT_WORDS = new RegExp(
+  `(^|[\\s,.!?;:।])(?:(?:hey|hi|ok|okay|hello)[\\s,]+)?(?:${ALT(ASSISTANT.wakeWords)})(?:[\\s,]+(?:${ALT(ASSISTANT.stopWords)}))?(?=$|[\\s,.!?;:।])[\\s,.!?;:।]*`,
+  'giu',
+);
+/** Take out "Hey Saathi" and "Saathi over" (any of the 13 languages): they're commands, not details. */
+export function withoutAssistantWords(text) {
+  return String(text || '').replace(ASSISTANT_WORDS, '$1').replace(/\s+/g, ' ').replace(/^[\s,.!?]+|[\s,]+$/g, '').trim();
 }
 
 /** "  priya. " -> "Priya"; at most 40 characters; '' for nothing usable. */

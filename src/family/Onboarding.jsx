@@ -7,7 +7,7 @@ import { Icon } from './ui.jsx';
 import Connect from './Connect.jsx';
 import PushSetup from './PushSetup.jsx';
 import VoiceInput from './VoiceInput.jsx';
-import { chime, listenForWakeWord, wakeSupported } from '../lib/wakeWord.js';
+import { chime, heardStopPhrase, heardWakeWord, listenForWakeWord, wakeSupported } from '../lib/wakeWord.js';
 import { ASSISTANT } from '../../ai/assistant.js';
 
 const FIELD_NAMES = { memberName: 'your name', phone: 'your number', elderName: 'what you call them', elderLang: 'their language', elderPhone: 'their number' };
@@ -44,6 +44,7 @@ export default function Onboarding({ onSignedIn, onDone }) {
   useEffect(() => {
     if (step !== 'details' || mic !== 'idle' || busy || !wakeSupported()) return undefined;
     return listenForWakeWord({
+      match: (t) => heardWakeWord(t) && !heardStopPhrase(t), // a late "Saathi over" doesn't start a new recording
       onState: setWake,
       onWake: () => {
         chime();
@@ -226,11 +227,11 @@ export default function Onboarding({ onSignedIn, onDone }) {
             <div className="voice-fill-row">
               <VoiceInput
                 ref={voiceRef}
-                autoStop
+                stopPhrase
                 onStateChange={setMic}
                 lang="en"
                 endpoint="/api/family/setup-fill"
-                maxMs={30000}
+                maxMs={60000}
                 label="Say the details instead of typing"
                 busyText="Filling in the form…"
                 onResult={fromVoice}
@@ -241,7 +242,7 @@ export default function Onboarding({ onSignedIn, onDone }) {
                 {wake === 'listening' && mic === 'idle' && <span className="wake-dot" aria-label={`Listening for ${ASSISTANT.name}`} />}
                 <br />
                 <span className="muted small">
-                  {wake === 'listening' ? 'No need to tap. Or tap the mic.' : 'Tap the mic.'} Say, in any language: “I’m Priya, my number is 98765 43210. I call my mother Amma, she
+                  {wake === 'listening' ? 'No need to tap. Or tap the mic.' : 'Tap the mic.'} Take your time, then say “Saathi over”. In any language: “I’m Priya, my number is 98765 43210. I call my mother Amma, she
                   speaks Tamil, her number is 98765 01234.”
                 </span>
               </span>
