@@ -118,21 +118,25 @@ export const isStory = (v) =>
   stripCues(v.tip).length > 0 &&
   stripCues(v.tip).length <= MAX_PARAGRAPH;
 
-/** The next story for this language: a cached one, or a new one now and then. */
-export async function nextStory({ lang, after }) {
-  if (!isLang(lang)) lang = 'en';
-  const db = getDb();
-  const cached = db
+/** The stories kept for this language (right kind, right language), oldest first. */
+function cachedStories(lang) {
+  return getDb()
     .prepare('SELECT * FROM stories WHERE lang = ? ORDER BY created_at')
     .all(lang)
     .filter((row) => {
       const v = parse(row);
       return v.kind === KIND && inLanguage({ title: row.title, ...v }, lang); // never serve one in the wrong language
     });
-  const pool = cached.filter((s) => s.id !== after);
-  const wantNew = cached.length < ENOUGH_CACHED || Math.random() < NEW_STORY_CHANCE;
+}
 
-  if (wantNew && (hasGemini() || hasGroq())) {
+const writing = new Map(); // lang -> Promise: one new story per language at a time
+
+/** Write (and start voicing) one new story. Resolves with the saved row, or the AI's failure. */
+function writeStory(lang) {
+  if (writing.has(lang)) return writing.get(lang);
+  const job = (async () => {
+    const db = getDb();
+    const cached = cachedStories(lang);
     const theme = pickTheme(cached.map((row) => parse(row).scam_type));
     const out = await generateJson({
       tag: 'story',
@@ -144,31 +148,52 @@ export async function nextStory({ lang, after }) {
       laterTimeoutMs: 15000,
       hedgeMs: 0, // not urgent: never spend a second request on a story
     });
-    if (out.status === 200) {
-      const v = out.body;
-      const lines = v.paragraphs.map((p) => p.lines.map((l) => ({ who: l.who, text: String(l.text).trim() })).filter((l) => l.text));
-      const tip = String(v.tip).trim();
-      const id = newId('st');
-      db.prepare('INSERT INTO stories (id, lang, title, body, created_at) VALUES (?, ?, ?, ?, ?)').run(
-        id,
-        lang,
-        stripCues(v.title).slice(0, 120),
-        JSON.stringify({
-          kind: KIND,
-          scam_type: theme.id,
-          paragraphs: lines.map(paragraphText),
-          tip: stripCues(tip),
-          lines: { paragraphs: lines, tip },
-        }),
-        now(),
-      );
-      storyAudio({ id }).catch(() => {}); // start voicing it now: the phone asks for it next
-      return { status: 200, body: toStory(db.prepare('SELECT * FROM stories WHERE id = ?').get(id)) };
-    }
-    if (!pool.length) return out; // nothing cached to fall back on
+    if (out.status !== 200) return { out };
+    const v = out.body;
+    const lines = v.paragraphs.map((p) => p.lines.map((l) => ({ who: l.who, text: String(l.text).trim() })).filter((l) => l.text));
+    const tip = String(v.tip).trim();
+    const id = newId('st');
+    db.prepare('INSERT INTO stories (id, lang, title, body, created_at) VALUES (?, ?, ?, ?, ?)').run(
+      id,
+      lang,
+      stripCues(v.title).slice(0, 120),
+      JSON.stringify({
+        kind: KIND,
+        scam_type: theme.id,
+        paragraphs: lines.map(paragraphText),
+        tip: stripCues(tip),
+        lines: { paragraphs: lines, tip },
+      }),
+      now(),
+    );
+    storyAudio({ id }).catch(() => {}); // start voicing it now: the phone asks for it next
+    return { row: db.prepare('SELECT * FROM stories WHERE id = ?').get(id) };
+  })().finally(() => writing.delete(lang));
+  writing.set(lang, job);
+  return job;
+}
+
+/**
+ * The next story for this language. A kept one is served at once; new ones are
+ * written in the background (so the next story is ready while this one plays).
+ * Only when nothing is kept yet (a fresh server) does the listener wait for one.
+ */
+export async function nextStory({ lang, after }) {
+  if (!isLang(lang)) lang = 'en';
+  const canWrite = hasGemini() || hasGroq();
+  const cached = cachedStories(lang);
+  const pool = cached.filter((s) => s.id !== after);
+  const wantNew = cached.length < ENOUGH_CACHED || Math.random() < NEW_STORY_CHANCE;
+
+  if (pool.length) {
+    if (wantNew && canWrite) writeStory(lang).catch(() => {}); // for next time, not for now
+    return { status: 200, body: toStory(pool[Math.floor(Math.random() * pool.length)]) };
   }
-  if (!pool.length) return fail(503, hasGemini() || hasGroq() ? 'no_story' : 'not_configured');
-  return { status: 200, body: toStory(pool[Math.floor(Math.random() * pool.length)]) };
+  if (!canWrite) return fail(503, 'not_configured');
+  const { row, out } = await writeStory(lang);
+  if (!row) return out;
+  writeStory(lang).catch(() => {}); // and the next one, while this one plays
+  return { status: 200, body: toStory(row) };
 }
 
 // ---- The story's audio: voiced once, kept, served to every later listener ----
