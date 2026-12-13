@@ -28,7 +28,8 @@ import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode, unpai
 import { store, telHref } from './lib/http.js';
 import { registerSW, setManifest } from './lib/pwa.js';
 import InstallPrompt from './screens/InstallPrompt.jsx';
-import IncomingCall from './screens/IncomingCall.jsx';
+import IncomingCall, { Screening } from './screens/IncomingCall.jsx';
+import { afterBlocked, busyLine, connectLine, either, screenCall } from './lib/screenCall.js';
 import { answer as answerWebCall, webCallSupported } from './lib/webcall.js';
 
 const setLevel = (v) => document.documentElement.style.setProperty('--level', v.toFixed(3));
@@ -123,6 +124,9 @@ export default function App() {
   const guardStopRef = useRef(null); // Call Guard's Stop button
   const [incoming, setIncoming] = useState(null); // a protected call ringing: { id, offer, from }
   const callRef = useRef(null); // the protected call in progress
+  const [screening, setScreening] = useState(null); // Second Voice is answering a call first: { from }
+  const screenCallRef = useRef(null); // screenIncoming, for the live-event handler
+  const pickRef = useRef(null); // resolves the elder's Answer/Decline after screening
   const doneRef = useRef(null); // "I'm done" while the elder is speaking
   const goHomeRef = useRef(null);
   const afterHash = useRef(null); // the screen to show after a hash change we caused
@@ -325,10 +329,11 @@ export default function App() {
       },
       reply: (m) => deliverReply(m),
       // Protected calls (webcall.js): ring, another phone of the household answered, or it ended.
-      call: (c) => !sessionRef.current && webCallSupported() && setIncoming(c),
+      call: (c) => !sessionRef.current && webCallSupported() && (c.screen ? screenCallRef.current?.(c) : setIncoming(c)),
       'call-taken': ({ id }) => setIncoming((c) => (c?.id === id ? null : c)),
       'call-end': ({ id }) => {
         setIncoming((c) => (c?.id === id ? null : c));
+        if (callRef.current?.id === id) pickRef.current?.(false); // hung up while ringing
         if (callRef.current?.id === id) callRef.current.remoteEnded();
       },
       warning: (w) => deliverWarning(w),
@@ -565,10 +570,31 @@ export default function App() {
   // A protected call: the call runs through Second Voice, so Call Guard hears both
   // voices from the first second, silently. On a scam, the goodbye goes INTO the call
   // (the caller hears it) and the call ends; then the usual warning, consent and alert.
+  // The call is through to the elder: Call Guard keeps listening (the caller only) for
+  // the rest of it. On a scam, the goodbye goes INTO the call and the call ends.
+  const guardConnectedCall = async (io, call) => {
+    const inCall = {
+      ...io,
+      onScam: call.muteMine,
+      guardStatus: (st) => deviceApi.guardStatus(st),
+      toCaller: async (text, lang) => {
+        await call.sayToCaller(text, lang);
+        call.hangUp();
+      },
+    };
+    try {
+      await runCallGuard(inCall, { settings, stream: (o) => startStream({ ...o, source: call.callerVoice }) });
+    } finally {
+      call.hangUp();
+      callRef.current = null;
+    }
+  };
+
   const answerIncoming = () => {
     const c = incoming;
     setIncoming(null);
     if (!c) return;
+    if (c.pick) return c.pick(true); // after screening: the session is already running
     run(async (io) => {
       let call;
       try {
@@ -580,24 +606,89 @@ export default function App() {
       }
       callRef.current = { ...call, id: c.id };
       call.onEnded(() => guardStopRef.current?.()); // the caller hung up: stop listening
-      const inCall = {
-        ...io,
-        onScam: call.muteMine,
-        guardStatus: (st) => deviceApi.guardStatus(st),
-        toCaller: async (text, lang) => {
-          await call.sayToCaller(text, lang);
-          call.hangUp();
-        },
-      };
-      try {
-        await runCallGuard(inCall, { settings, stream: (o) => startStream({ ...o, source: call.callerVoice }) });
-      } finally {
-        call.hangUp();
-        callRef.current = null;
-      }
+      await guardConnectedCall(io, call);
     });
   };
+
+  // Call screening: Second Voice answers first, silently on this phone. A scam never
+  // rings the elder; anything else rings only after it has been checked.
+  const screenIncoming = (c) =>
+    run(async (io) => {
+      let call;
+      try {
+        call = await answerWebCall(c, { silent: true });
+      } catch {
+        deviceApi.endCall(c.id);
+        return;
+      }
+      callRef.current = { ...call, id: c.id };
+      const gone = new AbortController();
+      call.onEnded(() => {
+        gone.abort();
+        pickRef.current?.(false);
+        guardStopRef.current?.();
+      });
+      const status = (phase) => deviceApi.guardStatus({ phase, piece: 0, of: 0 });
+      setScreening({ from: c.from });
+      let res = { decision: 'unclear', verdict: null, claims: '' };
+      try {
+        // The browser blocked audio (nobody has touched this screen yet): screening would
+        // hear silence, so ring straight away rather than guess.
+        if (call.audioOk) res = await screenCall({
+          say: call.sayToCaller,
+          open: (o) => startStream({ ...o, source: call.callerVoice }),
+          lang: settings.lang,
+          elderName: settings.elderName,
+          signal: either(io.signal, gone.signal),
+          status,
+        });
+      } finally {
+        setScreening(null);
+      }
+      if (io.signal.aborted || gone.signal.aborted || res.decision === 'gone') {
+        call.hangUp();
+        callRef.current = null;
+        deviceApi.guardStatus({ phase: 'ended', piece: 0, of: 0 });
+        return;
+      }
+      if (res.decision === 'scam') {
+        const [text, l] = busyLine(res.verdict, settings.lang, settings.elderName);
+        if (settings.guardSpeaks !== false) await call.sayToCaller(text, l);
+        call.hangUp();
+        callRef.current = null;
+        deviceApi.guardStatus({ phase: 'scam', piece: 1, of: 1, risk: 'scam' });
+        await afterBlocked(io, { settings, verdict: res.verdict });
+        return;
+      }
+      // Checked: put the caller on hold and ring the elder.
+      const [line, l] = connectLine(res.verdict);
+      await call.sayToCaller(line, l);
+      status('ringing');
+      const picked = await new Promise((resolve) => {
+        pickRef.current = (ok) => {
+          pickRef.current = null;
+          setIncoming((x) => (x?.id === c.id ? null : x));
+          resolve(ok);
+        };
+        setIncoming({ ...c, checked: { kind: res.decision, claims: res.claims }, pick: pickRef.current });
+      });
+      if (!picked || io.signal.aborted) {
+        if (callRef.current) {
+          const [text, l2] = busyLine(res.verdict, settings.lang, settings.elderName);
+          await call.sayToCaller(text, l2);
+        }
+        call.hangUp();
+        callRef.current = null;
+        deviceApi.guardStatus({ phase: 'ended', piece: 0, of: 0 });
+        goHome();
+        return;
+      }
+      call.connect();
+      await guardConnectedCall(io, call);
+    });
+  screenCallRef.current = screenIncoming;
   const declineIncoming = () => {
+    if (incoming?.pick) return incoming.pick(false); // after screening: "busy, call back later"
     if (incoming) deviceApi.endCall(incoming.id, true);
     setIncoming(null);
   };
@@ -724,7 +815,8 @@ export default function App() {
           onDone={() => doneRef.current?.()}
         />
       )}
-      {incoming && <IncomingCall from={incoming.from} onAnswer={answerIncoming} onDecline={declineIncoming} />}
+      {screening && <Screening from={screening.from} />}
+      {incoming && <IncomingCall from={incoming.from} checked={incoming.checked} onAnswer={answerIncoming} onDecline={declineIncoming} />}
       {screen === 'guard' && (
         <CallGuard lang={lang} ui={ui} onStop={() => guardStopRef.current?.()} onHome={goHome} />
       )}

@@ -28,7 +28,7 @@ export async function signOutFully() {
 const call = (path, opts = {}) => api(path, { ...opts, token: familyToken() });
 
 export const familyApi = {
-  callLink: () => call('/api/family/call-link', { method: 'POST' }),
+  callLink: (screen = true) => call('/api/family/call-link', { method: 'POST', body: { screen } }),
   phoneLine: () => call('/api/family/phone-line'),
   setPhoneLine: (body) => call('/api/family/phone-line', { method: 'POST', body }),
   clearPhoneLine: () => call('/api/family/phone-line', { method: 'DELETE' }),

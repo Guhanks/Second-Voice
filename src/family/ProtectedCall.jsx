@@ -12,12 +12,13 @@ export default function ProtectedCall({ elderName }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [screen, setScreen] = useState(true);
 
   async function make() {
     setBusy(true);
     setError('');
     try {
-      const { code } = await familyApi.callLink();
+      const { code } = await familyApi.callLink(screen);
       const url = `${window.location.origin}/call?c=${code}`;
       const qr = await QRCode.toDataURL(url, { width: 360, margin: 1, color: { dark: '#1f1612', light: '#ffffff' } });
       setLink({ url, qr });
@@ -36,6 +37,15 @@ export default function ProtectedCall({ elderName }) {
         first second, with no tap, no merge and no speakerphone. Try it now: open this link on another phone and call{' '}
         {elderName}’s phone. Play the scammer and see what happens. Nothing is recorded.
       </p>
+      {!link && (
+        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 12 }}>
+          <input type="checkbox" checked={screen} onChange={(e) => setScreen(e.target.checked)} style={{ marginTop: 4 }} />
+          <span>
+            <b>Screen calls first.</b> Second Voice answers, tells the caller the call is screened, and asks who they are. A
+            scammer hears “busy, you’ll get a call back” and {elderName}’s phone never rings. Safe callers are put through.
+          </span>
+        </label>
+      )}
       {!link && (
         <button type="button" className="btn primary block" onClick={make} disabled={busy}>
           <Icon name="phone" /> {busy ? 'Making the link…' : 'Make a caller link'}

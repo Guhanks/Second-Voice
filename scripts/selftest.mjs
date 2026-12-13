@@ -1294,5 +1294,41 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   off?.();
 }
 
+// ---------- Call screening: Second Voice answers first ----------
+{
+  const { screenCall, busyLine, connectLine } = await import('../src/lib/screenCall.js');
+  const fakeMic = () => {
+    let heard = 99999;
+    return { status: "ok", heardMs: () => heard, window: () => (new Blob([new Uint8Array(4000)], { type: 'audio/wav' })), stop() {} };
+  };
+  const run = async (answers, lang = 'ta') => {
+    const said = [];
+    const phases = [];
+    const res = await screenCall({
+      say: async (text, l) => said.push([l, text]),
+      open: async () => fakeMic(),
+      listen: async () => ({ ok: true, body: answers.shift() }),
+      lang,
+      elderName: 'Amma',
+      status: (p) => phases.push(p),
+      timing: { WAIT_MS: 5, HEARD_MS: 1, AFTER_MS: 1 },
+    });
+    return { res, said, phases };
+  };
+  const scamV = { clarity: 'clear', risk: 'scam', scam_type: 'digital_arrest', caller_claims: 'Mumbai police', caller_language: 'hi', transcript: 'Caller: police, send OTP', summary: 'Fake police asked for OTP.' };
+  const a = await run([scamV]);
+  check('screening: the caller hears who answers, elder language first then English', `${a.said[0][0]} ${a.said[1][0]} ${a.said[1][1].includes('Second Voice') && a.said[1][1].includes('Amma')}`, 'ta en true');
+  check('screening: a scam is caught on the first answer', `${a.res.decision} ${a.res.claims}`, 'scam Mumbai police');
+  check('screening: the family laptop is told it is screening', a.phases[0], 'screening');
+  const [bye, byeLang] = busyLine(a.res.verdict, 'ta', 'Amma');
+  check('screening: the scammer hears "busy, call back later" in Hindi', `${byeLang} ${bye === t('hi', 'screenBusy', { name: 'Amma' })}`, 'hi true');
+  const b = await run([{ clarity: 'clear', risk: 'safe', caller_claims: 'grandson Ravi', caller_language: 'ta', transcript: 'Caller: Paati, it is Ravi' }]);
+  check('screening: a safe caller is put through', `${b.res.decision} ${connectLine(b.res.verdict)[1]}`, 'safe ta');
+  const c = await run([{ clarity: 'clear', risk: 'suspicious', caller_claims: 'SBI', caller_language: 'en', transcript: 'Caller: from SBI' }, scamV]);
+  check('screening: suspicious -> one more question, then caught', `${c.said.length} ${c.said[2][1] === t('en', 'screenMore')} ${c.res.decision}`, '3 true scam');
+  const d = await run([{ clarity: 'unclear', risk: 'safe', transcript: '' }, { clarity: 'unclear', risk: 'safe', transcript: '' }]);
+  check('screening: never clear -> rings, marked "could not tell"', d.res.decision, 'unclear');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
