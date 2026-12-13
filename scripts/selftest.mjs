@@ -1330,5 +1330,25 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   check('screening: never clear -> rings, marked "could not tell"', d.res.decision, 'unclear');
 }
 
+// ---------- Backup: families and paired phones survive a wiped disk ----------
+{
+  const { exportSnapshot, importSnapshot } = await import('../server/backup.js');
+  const { getDb } = await import('../server/db.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = getDb();
+  db.prepare("INSERT OR REPLACE INTO households (id, created_at, elder_name, elder_lang) VALUES ('hh_bk', 1, 'Amma', 'ta')").run();
+  db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('bk_test', 'x')").run();
+  const snap = exportSnapshot(db);
+  // A brand-new, empty database (what Render starts with after a wipe), with the same tables.
+  const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all().map((r) => r.sql).join(';\n');
+  const fresh = new DatabaseSync(':memory:');
+  fresh.exec(schema);
+  const n = importSnapshot(snap, fresh);
+  check('backup: the family comes back after a wipe', fresh.prepare("SELECT elder_name FROM households WHERE id = 'hh_bk'").get()?.elder_name, 'Amma');
+  check('backup: settings come back too', `${n > 1} ${fresh.prepare("SELECT v FROM kv WHERE k = 'bk_test'").get()?.v}`, 'true x');
+  check('backup: the copy is compressed and small', snap.length < 900 * 1024, true);
+  fresh.close();
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

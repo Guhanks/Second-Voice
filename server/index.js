@@ -10,6 +10,7 @@ import { getDb } from './db.js';
 import { vapidKeys } from './push.js';
 import { geminiKeys } from './keys.js';
 import { handleUpgrade } from './phoneLine.js';
+import { restoreBackup, startBackups } from './backup.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DIST = path.resolve(fileURLToPath(new URL('../dist', import.meta.url)));
@@ -120,7 +121,11 @@ const server = http.createServer((req, res) => {
 server.on('upgrade', handleUpgrade);
 
 getDb(); // create the database and tables on first start
-vapidKeys(); // create the push-notification keys on first start
+// A wiped disk (Render's free plan, after a deploy or a sleep): families, paired
+// phones and alerts come back from the last copy before anyone is served.
+await restoreBackup();
+vapidKeys(); // create the push-notification keys on first start (or keep the restored ones)
+startBackups();
 startHousekeeping(); // delete data past the retention window
 
 server.listen(PORT, '0.0.0.0', () => {
