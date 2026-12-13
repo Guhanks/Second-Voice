@@ -11,8 +11,8 @@
 //   - only the CALLER's voice is streamed (Twilio's inbound track): the elder's own
 //     voice never reaches the server;
 //   - the server holds at most KEEP_MS of audio, in memory; each check sends ONE
-//     6-second snippet, with gaps between snippets, and at most MAX_SNIPPETS per call:
-//     the whole conversation is never sent, stored or written to disk;
+//     15-second piece, at most MAX_SNIPPETS (~2 min) per call, then checking stops;
+//     nothing is stored or written to disk;
 //   - context between snippets is a one-line AI summary, not audio or words;
 //   - the family gets the scam type and a one-line summary, never the call's words.
 //
@@ -29,12 +29,12 @@ import { isLang, LANGS } from '../src/lib/languages.js';
 
 export const LINE = {
   RATE: 8000, // Twilio streams 8 kHz mu-law
-  SNIPPET_MS: 6000, // audio sent per check
-  KEEP_MS: 8000, // audio held in memory at any moment
+  SNIPPET_MS: 15000, // audio sent per check
+  KEEP_MS: 17000, // audio held in memory at any moment
   FIRST_MS: 5000,
-  EVERY_MS: 6000,
+  EVERY_MS: 10000,
   MIN_HEARD_MS: 1500, // skip a check if the caller hardly spoke since the last one
-  MAX_SNIPPETS: 12, // at most ~72 s of a call is ever checked
+  MAX_SNIPPETS: 8, // at most 8 pieces (~2 min) of a call are ever checked
   MAX_CALL_MS: 10 * 60 * 1000,
   TOKEN_MS: 2 * 60 * 1000,
 };
@@ -244,6 +244,9 @@ export function snippetBuffer(o = LINE) {
 // ---------- One call: check snippets until a verdict ----------------------------
 
 let sendAlert = async () => ({ status: 503 });
+let sendStatus = () => {};
+/** router.js hands over guardStatus: the family laptop sees the call being checked. */
+export const useStatusSender = (fn) => (sendStatus = fn);
 /** router.js hands over its sendAlert (the same family alert path as the app). */
 export const useAlertSender = (fn) => (sendAlert = fn);
 
@@ -262,6 +265,8 @@ export async function guardLine(call, deps = {}) {
   const listen = deps.listen || listenAudio;
   const rest = deps.rest || twilioRest;
   const alert = deps.alert || ((b) => sendAlert(b));
+  const status = deps.status || ((st) => sendStatus(call.householdId, { ...st, of: G.MAX_SNIPPETS, sec: Math.round(G.SNIPPET_MS / 1000), line: 'phone' }));
+  status({ phase: 'listening', piece: 0 });
   const t0 = Date.now();
   let notes = '';
   let checks = 0;
@@ -275,6 +280,7 @@ export async function guardLine(call, deps = {}) {
     const wav = call.buffer.snippet();
     if (!wav) continue;
     checks++;
+    status({ phase: 'checking', piece: checks });
     let r;
     try {
       r = await listen({ audio: wav, params: { mode: 'callguard', lang: call.lang, ctx: notes } });
@@ -290,7 +296,11 @@ export async function guardLine(call, deps = {}) {
   }
   call.buffer.clear(); // nothing of the call is kept once checking ends
   console.log(`phone line: ${checks} snippet(s) checked, verdict ${last?.risk || 'none'}`);
-  if (!last || last.risk !== 'scam' || call.closed) return { checks, risk: last?.risk || null, acted: false };
+  if (!last || last.risk !== 'scam' || call.closed) {
+    status({ phase: 'ended', piece: checks, risk: last?.risk });
+    return { checks, risk: last?.risk || null, acted: false };
+  }
+  status({ phase: 'scam', piece: checks, risk: 'scam' });
 
   // 1. The caller hears the polite goodbye (fixed words, their language) and the call ends.
   const callerLang = isLang(last.caller_language) ? last.caller_language : call.lang;

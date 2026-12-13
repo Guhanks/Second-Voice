@@ -1198,7 +1198,7 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   resetCallsForTests();
 }
 
-// ---------- The real phone line (Twilio): 6-second snippets, caller's voice only ----------
+// ---------- The real phone line (Twilio): 15-second pieces, caller's voice only ----------
 {
   const L = await import('../server/phoneLine.js');
   check('phone line: Indian mobile to E.164', [L.e164('98765 43210'), L.e164('+91 98765-43210'), L.e164('098765 43210'), L.e164('12345')].join(' '), '+919876543210 +919876543210 +919876543210 ');
@@ -1208,12 +1208,12 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   const w = L.wav16(new Int16Array(8000), 8000);
   check('phone line: snippets are real WAV files', `${isWav(w)} ${w.length}`, 'true 16044');
   // The buffer never holds more than KEEP_MS, and a snippet is never more than SNIPPET_MS.
-  const timing = { RATE: 8000, KEEP_MS: 8000, SNIPPET_MS: 6000 };
+  const timing = { RATE: 8000, KEEP_MS: 17000, SNIPPET_MS: 15000 };
   const buf = L.snippetBuffer(timing);
   const loud = new Int16Array(160).fill(4000); // 20 ms of "speech"
   for (let i = 0; i < 50 * 30; i++) buf.push(loud); // 30 s of call audio
   const snip = buf.snippet();
-  check('phone line: a snippet is 6 s, whatever the call length', (snip.length - 44) / 2 / 8000, 6);
+  check('phone line: a piece is 15 s, whatever the call length', (snip.length - 44) / 2 / 8000, 15);
   check('phone line: the speech counter resets after a snippet', buf.heardMs(), 0);
   // Client frames are masked: unmask and read a text frame.
   const payload = Buffer.from('{"event":"stop"}');
@@ -1239,7 +1239,7 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
     timing: { FIRST_MS: 1, EVERY_MS: 1, MIN_HEARD_MS: 0 },
     listen: async ({ audio, params }) => {
       ctxSeen.push(params.ctx);
-      check('phone line: each check sends at most 6 s', (audio.length - 44) / 2 / 8000 <= 6, true);
+      check('phone line: each check sends at most 15 s', (audio.length - 44) / 2 / 8000 <= 15, true);
       return { status: 200, body: answers.shift() };
     },
     rest: async (path, form) => sent.push([path, form.Twiml]),
@@ -1258,12 +1258,12 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   const long = { householdId: 'hh_line', lang: 'en', callSid: 'CA2', buffer: L.snippetBuffer(timing), closed: false };
   long.buffer.push(loud);
   await L.guardLine(long, {
-    timing: { FIRST_MS: 1, EVERY_MS: 1, MIN_HEARD_MS: 0, MAX_SNIPPETS: 12 },
+    timing: { FIRST_MS: 1, EVERY_MS: 1, MIN_HEARD_MS: 0, MAX_SNIPPETS: 8 },
     listen: async () => (n++, long.buffer.push(loud), { status: 200, body: { clarity: 'clear', risk: 'safe', summary: 'Family chat.' } }),
     rest: async () => {},
     alert: async () => {},
   });
-  check('phone line: at most 12 snippets per call', n, 12);
+  check('phone line: at most 8 pieces per call', n, 8);
 
   // The webhook: refuses a forged request.
   process.env.TWILIO_ACCOUNT_SID = 'AC' + '0'.repeat(32);
@@ -1279,6 +1279,19 @@ check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssi
   check('phone line: a signed call with no line set up hears "not set up"', good.audio?.toString().includes('not set up'), true);
   delete process.env.TWILIO_ACCOUNT_SID;
   delete process.env.TWILIO_AUTH_TOKEN;
+}
+
+// ---------- Live call status for the family laptop: status only, never words ----------
+{
+  const { guardStatus } = await import('../server/router.js');
+  const { listenTo } = await import('../server/live.js');
+  const got = [];
+  const off = listenTo('household', 'hh_status', (e, d) => got.push([e, d]));
+  guardStatus('hh_status', { phase: 'checking', piece: 2, of: 12, risk: 'scam', transcript: 'give me the OTP', claims: 'SBI' });
+  check('live status: the family laptop hears it', got[0]?.[0], 'guard');
+  check('live status: only phase, piece, risk (no words)', Object.keys(got[0]?.[1] || {}).sort().join(','), 'at,line,of,phase,piece,risk,sec');
+  check('live status: a made-up phase is refused', guardStatus('hh_status', { phase: '<b>' }).status, 400);
+  off?.();
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

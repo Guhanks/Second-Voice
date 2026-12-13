@@ -1,5 +1,5 @@
 // Family Settings: the real phone line (Twilio). A caller dials the Second Voice
-// number, the elder's real phone rings, and the server checks 6-second snippets of
+// number, the elder's real phone rings, and the server checks 15-second pieces of
 // the caller's voice. Switched on here, once, with the elder's agreement.
 import { useEffect, useState } from 'react';
 import { familyApi } from '../lib/familyApi.js';
@@ -46,7 +46,7 @@ export default function PhoneLine({ elderName }) {
       <h3 style={{ marginTop: 0 }}>Real phone line</h3>
       <p style={{ marginTop: 0 }}>
         Callers ring the Second Voice number and {elderName}’s own phone rings as normal. Second Voice hears only the
-        caller’s voice, checks a few 6-second snippets (never the whole call) and keeps nothing. On a scam, the caller
+        caller’s voice, checks at most eight 15-second pieces and keeps nothing. On a scam, the caller
         hears a polite goodbye, the call ends, {elderName} gets a call back explaining why, and you get the alert.
       </p>
       {state.on ? (
@@ -72,7 +72,7 @@ export default function PhoneLine({ elderName }) {
           <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} style={{ marginTop: 4 }} />
             <span>
-              {elderName} agreed: Second Voice may check short snippets of the caller’s voice on calls to this line.
+              {elderName} agreed: Second Voice may check short pieces of the caller’s voice on calls to this line.
             </span>
           </label>
           <button type="button" className="btn primary block" onClick={() => save(true)} disabled={busy || !phone || !agreed}>

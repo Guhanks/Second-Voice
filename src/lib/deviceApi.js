@@ -42,6 +42,7 @@ export async function loadProfile() {
 
 export const deviceApi = {
   answerCall: (id, answer) => call('/api/device/call/answer', { method: 'POST', body: { id, answer } }),
+  guardStatus: (status) => call('/api/device/guard-status', { method: 'POST', body: status }).catch(() => {}),
   endCall: (id, decline = false) => call('/api/device/call/end', { method: 'POST', body: { id, decline } }).catch(() => {}),
   checkin: (body) => call('/api/device/checkin', { method: 'POST', body }),
   /** Anonymous metrics: verdict, language, timing. Fire-and-forget. */

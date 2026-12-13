@@ -1167,6 +1167,16 @@ button {
   font-size: 17px;
   color: var(--muted);
 }
+.guard-pieces {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--secondary-container, #d1fae5);
+  color: var(--secondary, #1b4d3e);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .guard-private {
   margin: 0;
   font-size: 17px;
