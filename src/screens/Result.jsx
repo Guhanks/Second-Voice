@@ -1,4 +1,6 @@
 import { t } from '../lib/i18n.js';
+import { SCAMS } from '../lib/scams.js';
+import { speak } from '../lib/tts.js';
 import { telHref } from '../lib/http.js';
 import { traceLines } from '../lib/trace.js';
 import { DEBUG } from '../lib/debug.js';
@@ -7,6 +9,14 @@ import YesNo from './YesNo.jsx';
 import { AlertIcon, CheckIcon, HeartIcon, PhoneIcon, SendIcon, ShieldIcon, StopIcon } from './icons.jsx';
 
 const VERDICT_ICON = { scam: StopIcon, suspicious: AlertIcon, safe: ShieldIcon };
+
+// The AI's scam types that share a guide entry.
+const GUIDE_FOR = { fake_authority: 'digital_arrest', refund_cashback: 'lottery_prize' };
+/** The scam-guide entry for this verdict, for the "remember for next time" card. */
+export function lessonFor(scamType) {
+  const id = GUIDE_FOR[scamType] || scamType;
+  return SCAMS.find((s) => s.id === id) || null;
+}
 
 // Result: verdict in one word, the spoken reply in very large text,
 // then the consent question and alert status.
@@ -109,6 +119,11 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
         </section>
       )}
 
+      {/* Awareness: after a scam, the one rule that catches this trick next time. */}
+      {verdict.risk === 'scam' && !asking && lessonFor(verdict.scam_type) && (
+        <LessonCard lang={lang} lesson={lessonFor(verdict.scam_type)} voiceMode={settings?.voiceMode} />
+      )}
+
       {verdict.risk !== 'safe' && !asking && callHref && (
         <a className="action-btn primary" href={callHref}>
           📞 {t(lang, 'callName', { name: contact || '' })}
@@ -152,5 +167,21 @@ export default function Result({ lang, ui, verdict, alert, asking, onAnswer, onH
       {/* Mentor / tech trace: only on a phone opened once with ?debug=1, never an elder's. */}
       {DEBUG && !asking && <TechTrace verdict={verdict} />}
     </main>
+  );
+}
+
+function LessonCard({ lang, lesson, voiceMode }) {
+  const said = lesson.say[lang] || lesson.say.en;
+  const sayLang = lesson.say[lang] ? lang : 'en';
+  return (
+    <section className="card lesson-card">
+      <h2>
+        <span aria-hidden="true">{lesson.icon}</span> {t(lang, 'learnTitle')}
+      </h2>
+      <p lang={sayLang}>{said}</p>
+      <button type="button" className="speak-btn" onClick={() => speak(said, sayLang, { mode: voiceMode }).catch(() => {})} aria-label="Read aloud">
+        🔊
+      </button>
+    </section>
   );
 }

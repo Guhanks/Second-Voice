@@ -216,7 +216,10 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
     if (settings.guardSpeaks !== false) {
       update({ phase: 'scam', speakingTo: 'caller' });
       // Through the call itself when it runs through Second Voice; else out loud in the room.
-      if (io.toCaller) await io.toCaller(t(callerLang, 'guardToCaller'), callerLang);
+      if (io.toCaller) {
+        await io.toCaller(t(callerLang, 'guardToCaller'), callerLang); // says goodbye, then hangs up
+        update({ phase: 'scam', callEnded: true });
+      }
       else await io.say(t(callerLang, 'guardToCaller'), callerLang);
       if (signal.aborted) return;
     }
