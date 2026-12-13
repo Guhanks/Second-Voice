@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { serveApi, startHousekeeping } from './router.js';
 import { getDb } from './db.js';
 import { vapidKeys } from './push.js';
+import { geminiKeys } from './keys.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DIST = path.resolve(fileURLToPath(new URL('../dist', import.meta.url)));
@@ -120,6 +121,7 @@ startHousekeeping(); // delete data past the retention window
 server.listen(PORT, '0.0.0.0', () => {
   const on = (v) => (process.env[v] ? 'set' : 'not set');
   console.log(`Second Voice running on http://localhost:${PORT}`);
-  console.log(`  GEMINI_API_KEY: ${on('GEMINI_API_KEY')}  (not set = offline keyword check, phone voice only)`);
+  console.log(`  GEMINI_API_KEY(S): ${geminiKeys().length} key(s)  (none = offline keyword check, phone voice only)`);
+  console.log(`  GROQ_API_KEY: ${on('GROQ_API_KEY')}  (fallback when every Gemini key is used up: Whisper + gpt-oss)`);
   console.log(`  TELEGRAM_BOT_TOKEN: ${on('TELEGRAM_BOT_TOKEN')}  (not set = WhatsApp/SMS link fallback)`);
 });

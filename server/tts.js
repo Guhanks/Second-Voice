@@ -11,6 +11,8 @@ import { isLang, LANG_CODES } from '../src/lib/languages.js';
 import { keys, t } from '../src/lib/i18n.js';
 import { SCAMS } from '../src/lib/scams.js';
 import { getDb, now } from './db.js';
+import { geminiKeys, isResting, rejectKey, restKey } from './keys.js';
+import { retryDelayMs } from './gemini.js';
 import { SARVAM, SPEECH, STORY, STYLES } from '../ai/voices.js';
 
 const SARVAM_URL = 'https://api.sarvam.ai/text-to-speech';
@@ -164,10 +166,24 @@ export function synthesizeStory(lines) {
   });
 }
 
-async function geminiSpeech({ model, content, speechConfig, timeoutMs }) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return fail(503, 'not_configured');
+// Each key in turn: one whose voice quota is used up rests (keys.js) and the next answers.
+async function geminiSpeech({ model, ...req }) {
+  const keys = geminiKeys();
+  if (!keys.length) return fail(503, 'not_configured');
+  const ready = keys.filter((k) => !isResting(k, model));
+  if (!ready.length) return fail(429, 'rate_limited'); // all used up: the phone speaks instead, at once
+  let last = fail(502, 'upstream_error');
+  for (const key of ready) {
+    last = await geminiSpeechWith(key, { model, ...req });
+    if (last.status === 200) return last;
+    if (last.body.error === 'rate_limited') restKey(key, model, last.retryMs || 60000);
+    else if (last.body.error === 'not_configured') rejectKey(key);
+    else return last; // not a key problem: another key won't help
+  }
+  return last;
+}
 
+async function geminiSpeechWith(key, { model, content, speechConfig, timeoutMs }) {
   let res;
   try {
     res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -187,7 +203,7 @@ async function geminiSpeech({ model, content, speechConfig, timeoutMs }) {
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    if (res.status === 429) return fail(429, 'rate_limited');
+    if (res.status === 429) return { ...fail(429, 'rate_limited'), retryMs: retryDelayMs(detail) };
     if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid/i.test(detail))
       return fail(503, 'not_configured');
     console.error('gemini tts error', model, res.status, detail.slice(0, 500));

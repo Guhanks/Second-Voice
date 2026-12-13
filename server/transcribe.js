@@ -6,6 +6,8 @@
 import { LANG_CODES, LANGS, isLang } from '../src/lib/languages.js';
 import { models, ENDPOINT, SAFETY } from './gemini.js';
 import { PROMPTS, fill } from '../ai/prompts.js';
+import { isResting, keyModelPairs, rejectKey, restKey } from './keys.js';
+import { groqTranscribe, hasGroq, WHISPER_MODEL } from './groq.js';
 
 // About 60 s of Opus audio at 24 kbps is ~180 KB, ~240 KB as base64. 2 MB leaves room
 // for browsers that record at a higher bitrate.
@@ -38,16 +40,29 @@ export async function transcribe(body) {
   if (audio.length > MAX_AUDIO_B64) return fail(413, 'audio_too_long');
   if (!MIME_OK.test(mime)) return fail(400, 'bad_mime');
 
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return fail(503, 'not_configured');
-
-  let last = fail(502, 'upstream_error');
-  for (const [i, model] of models().entries()) {
-    const out = await callModel(model, key, audio, mime, lang, i ? LATER_MODEL_TIMEOUT_MS : FIRST_MODEL_TIMEOUT_MS);
+  // Every key x model pair that isn't resting (at most 4 tries), then Whisper on Groq.
+  const pairs = keyModelPairs(models());
+  if (!pairs.length && !hasGroq()) return fail(503, 'not_configured');
+  const ready = pairs.filter((p) => !isResting(p.key, p.model));
+  let last = fail(503, 'not_configured');
+  let tries = 0;
+  for (const { key, model } of ready.length || hasGroq() ? ready : pairs) {
+    if (tries >= 4) break;
+    const out = await callModel(model, key, audio, mime, lang, tries++ ? LATER_MODEL_TIMEOUT_MS : FIRST_MODEL_TIMEOUT_MS);
     if (out.status === 200) return { status: 200, body: { ...out.body, model } };
     last = out;
+    if (out.body.error === 'rate_limited') restKey(key, model, 60000);
+    if (out.body.error === 'not_configured') {
+      rejectKey(key); // a refused key: the next one may work
+      continue;
+    }
     if (!RETRYABLE.has(out.body.error)) break;
-    console.warn(`transcribe: ${model} -> ${out.body.error}, trying next model`);
+    console.warn(`transcribe: ${model} -> ${out.body.error}, trying next`);
+  }
+  if (hasGroq() && last.body.error !== 'bad_audio') {
+    const w = await groqTranscribe(Buffer.from(audio, 'base64'), mime, lang);
+    if (w.status === 200) return { status: 200, body: { ...w.body, model: `groq/${WHISPER_MODEL}` } };
+    if (!pairs.length) return w;
   }
   return last;
 }

@@ -10,6 +10,8 @@ import { isLang, LANGS, scriptShare } from '../src/lib/languages.js';
 import { getDb, newId, now } from './db.js';
 import { fail, generateJson } from './gemini.js';
 import { synthesizeStory } from './tts.js';
+import { hasGemini } from './keys.js';
+import { hasGroq } from './groq.js';
 import { PROMPTS, fill } from '../ai/prompts.js';
 import { STORY_THEMES } from '../ai/scams.js';
 
@@ -130,7 +132,7 @@ export async function nextStory({ lang, after }) {
   const pool = cached.filter((s) => s.id !== after);
   const wantNew = cached.length < ENOUGH_CACHED || Math.random() < NEW_STORY_CHANCE;
 
-  if (wantNew && process.env.GEMINI_API_KEY) {
+  if (wantNew && (hasGemini() || hasGroq())) {
     const theme = pickTheme(cached.map((row) => parse(row).scam_type));
     const out = await generateJson({
       tag: 'story',
@@ -165,7 +167,7 @@ export async function nextStory({ lang, after }) {
     }
     if (!pool.length) return out; // nothing cached to fall back on
   }
-  if (!pool.length) return fail(503, process.env.GEMINI_API_KEY ? 'no_story' : 'not_configured');
+  if (!pool.length) return fail(503, hasGemini() || hasGroq() ? 'no_story' : 'not_configured');
   return { status: 200, body: toStory(pool[Math.floor(Math.random() * pool.length)]) };
 }
 
