@@ -20,6 +20,8 @@ import { SCAMS } from '../src/lib/scams.js';
 import { runCallGuard } from '../src/lib/callGuard.js';
 import { LANG_CODES } from '../src/lib/languages.js';
 import { retryDelayMs } from '../server/gemini.js';
+import { heardWakeWord } from '../src/lib/wakeWord.js';
+import { setupFill, readByRules, checkAnswer, normalizePhone, saidDigits } from '../server/setupFill.js';
 
 let passed = 0;
 let failed = 0;
@@ -1098,6 +1100,63 @@ Object.assign(process.env, saved);
   resetModelHealth();
   resetLimitsForTests();
 }
+
+// ---- Family sign-up by voice: details said out loud, placed into the form ----
+{
+  const said = "Hi, I'm Priya, my number is 98765 43210. I call my mother Amma, she speaks Tamil, and her number is 98765 01234.";
+  const f = (s) => JSON.stringify(readByRules(s).fields);
+  check('setup by voice (rules): every field from one sentence', f(said), '{"phone":"9876543210","elderPhone":"9876501234","memberName":"Priya","elderName":"Amma","elderLang":"ta"}');
+  check('...whose number: "Appa\'s number" then "mine"', f("Myself Ravi. Appa's number is +91 91234 56789 and mine is 99887 76655. He speaks Kannada."), '{"phone":"9988776655","elderPhone":"9123456789","memberName":"Ravi","elderName":"Appa","elderLang":"kn"}');
+  check('...spoken digits and "double four"', readByRules('This is Anu, nine eight seven six five double four three two one, we call her Nani').fields.phone, '9876544321');
+  check('...Kannada written down as "Canada"', readByRules('my mother speaks canada').fields.elderLang, 'kn');
+  check('...but not a country', readByRules('my son lives in canada').fields.elderLang, undefined);
+  check('...the parent\'s language, not the speaker\'s', readByRules('I speak English but Amma speaks only Telugu').fields.elderLang, 'te');
+  check('...Tamil-script digits', saidDigits('௯௮௭௬௫ ௪௩௨௧௦'), '9876543210');
+  check('phone: +91, 0 and spaces removed', `${normalizePhone('+91 98765-43210')} ${normalizePhone('098765 43210')}`, '9876543210 9876543210');
+  check('phone: not a mobile number', `${normalizePhone('12345')}|${normalizePhone('1800 425 3800')}|${normalizePhone('5876543210')}`, '||');
+
+  const ai = (o) => ({ member_name: 'Priya', member_phone: '9876543210', elder_name: 'Amma', elder_language: 'ta', elder_phone: '9876501234', ...o });
+  let c = checkAnswer(ai({}), said);
+  check('setup by voice (AI): a correct answer is kept, nothing to check', `${JSON.stringify(c.fields)}|${c.unsure.join()}`, '{"phone":"9876543210","elderPhone":"9876501234","memberName":"Priya","elderName":"Amma","elderLang":"ta"}|');
+  c = checkAnswer(ai({ elder_phone: '9999999999' }), said);
+  check('...a number the AI invented is replaced by the one said, marked to check', `${c.fields.elderPhone} ${c.unsure.join()}`, '9876501234 elderPhone');
+  c = checkAnswer(ai({ elder_phone: '9876543210' }), 'I am Priya, 98765 43210, Amma speaks Tamil');
+  check('...the parent\'s number can\'t be the member\'s own', `${c.fields.elderPhone} ${c.fields.phone}`, 'undefined 9876543210');
+  c = checkAnswer(ai({ elder_language: 'hi' }), said);
+  check('...a language the speaker didn\'t name loses to the one they did', `${c.fields.elderLang} ${c.unsure.join()}`, 'ta elderLang');
+  c = checkAnswer(ai({ member_name: 'Deepa' }), said);
+  check('...a name not in what was said is kept, marked to check', `${c.fields.memberName} ${c.unsure.join()}`, 'Deepa memberName');
+  c = checkAnswer(ai({ elder_language: 'unknown' }), "I'm Priya, 98765 43210, my mother is Amma");
+  check('...no language said: left for the person', c.fields.elderLang, undefined);
+
+  const keep = { fetch: globalThis.fetch, key: process.env.GEMINI_API_KEY, keys: process.env.GEMINI_API_KEYS, groq: process.env.GROQ_API_KEY };
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEYS;
+  delete process.env.GROQ_API_KEY;
+  let out = await setupFill({ text: said });
+  check('setup-fill with no AI at all: our rules fill the form', `${out.status} ${out.body.source} ${out.body.fields.phone} ${out.body.fields.elderLang}`, '200 rules 9876543210 ta');
+  check('...names and language marked to check', out.body.unsure.join(), 'memberName,elderName,elderLang');
+  process.env.GEMINI_API_KEY = 'test';
+  const { resetModelHealth } = await import('../server/gemini.js');
+  resetModelHealth();
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(ai({ elder_phone: '9000000000' })) }] } }] }) });
+  out = await setupFill({ text: said });
+  check('setup-fill with the AI: its answer, checked by our rules', `${out.status} ${out.body.source} ${out.body.fields.elderPhone} ${out.body.unsure.join()}`, '200 ai 9876501234 elderPhone');
+  check('setup-fill: nothing sent', (await setupFill({})).body.error, 'missing_audio');
+  check('setup-fill: too long', (await setupFill({ text: 'x'.repeat(1200) })).status, 413);
+  globalThis.fetch = keep.fetch;
+  for (const [k, v] of [['GEMINI_API_KEY', keep.key], ['GEMINI_API_KEYS', keep.keys], ['GROQ_API_KEY', keep.groq]]) {
+    if (v) process.env[k] = v;
+    else delete process.env[k];
+  }
+  resetModelHealth();
+}
+
+// ---- "Hey Saathi": the wake word for voice sign-up ----
+check('wake word: "Hey Saathi"', heardWakeWord('Hey Saathi'), true);
+check('...as the recogniser may write it', ['hey sathi', 'Hi Sarthi,', 'ok saathy', 'hey second voice'].every((t) => heardWakeWord(t)), true);
+check('...not inside another word ("Sathish")', heardWakeWord('my brother Sathish called'), false);
+check('...not ordinary speech', heardWakeWord('my mother speaks Tamil'), false);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

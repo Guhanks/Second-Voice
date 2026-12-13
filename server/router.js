@@ -14,6 +14,7 @@ import { tts } from './tts.js';
 import { listen, MAX_AUDIO_BYTES } from './listen.js';
 import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
 import { replies, replyAudio } from './replies.js';
+import { setupFill } from './setupFill.js';
 import { purgeOld } from './db.js';
 import { admit, clientIp } from './limits.js';
 import {
@@ -188,6 +189,8 @@ const routes = [
   R('POST', '/api/tts', ({ body }) => tts(body), { limit: 'ai' }),
   // Speech-to-text only (base64 audio in JSON), for clients that want a transcript first.
   R('POST', '/api/transcribe', ({ body }) => transcribe(body), { limit: 'ai', jsonLimit: MAX_AUDIO_B64 + 64 * 1024 }),
+  // Family sign-up by voice: the details said out loud, placed into the form's fields (nothing stored).
+  R('POST', '/api/family/setup-fill', ({ body }) => setupFill(body), { limit: 'ai', jsonLimit: MAX_AUDIO_B64 + 64 * 1024 }),
   // Optional Telegram channel: family voice/text replies to the bot, played on the elder's phone.
   R('GET', '/api/replies', ({ query }) => replies(query)),
   R('GET', '/api/reply-audio', ({ query }) => replyAudio(query)),

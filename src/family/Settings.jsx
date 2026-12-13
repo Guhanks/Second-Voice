@@ -312,8 +312,8 @@ export default function Settings({ state, nav, refresh, onSignOut, onDeleted }) 
             }}
           />
           <span>
-            Also speak to the caller, in their language: “This call sounds like a fraud. Police and banks never ask for money
-            or an OTP over the phone.”
+            Also speak to the caller, in their language, to end the call politely: “Sorry, we are a little busy right now and
+            can’t talk. Thank you, goodbye.”
           </span>
         </label>
       </div>

@@ -21,7 +21,7 @@ export default function Connect({ elderName, initialDevices, onPaired }) {
       const p = await familyApi.pairCode();
       const url = `${window.location.origin}/app?pair=${p.code}`;
       setPair({ ...p, url });
-      setQr(await QRCode.toDataURL(url, { width: 520, margin: 1, color: { dark: '#14213d', light: '#ffffff' } }));
+      setQr(await QRCode.toDataURL(url, { width: 520, margin: 1, color: { dark: '#1f1612', light: '#ffffff' } }));
     } catch {
       setError('Could not create a code. Check the connection.');
     }

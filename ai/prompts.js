@@ -25,6 +25,8 @@ export const PROMPTS = {
   yesNo: read('yes-no'),
   /** Speech to text. {{languages}} */
   transcribe: read('transcribe'),
+  /** Family app sign-up by voice: places spoken details into the form's fields. */
+  familySetup: read('family-setup'),
   /** Story time: who the storyteller is. */
   storyWriter: read('story-writer'),
   /** Story time: one story. {{scam}} {{language}} {{avoid}} */

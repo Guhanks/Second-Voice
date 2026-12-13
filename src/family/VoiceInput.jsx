@@ -1,10 +1,17 @@
 // Speak instead of typing. Tap the mic, talk, tap again (or stop after 20 s): Gemini
 // writes down what was said (/api/transcribe, any Indian language or English) and the
 // text goes into the message box to check before sending. Nothing is stored.
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Icon } from './ui.jsx';
+import { createVad, rms } from '../lib/audio.js';
 
 const MAX_MS = 20000;
+
+// endpoint / onResult: send the recording somewhere else and get the whole answer
+// (the voice sign-up uses /api/family/setup-fill). Default: /api/transcribe -> onText.
+// autoStop: stop by itself after ~2 s of silence once the person has spoken (no tap
+// needed: the "Hey Saathi" sign-up). ref.start() starts recording from outside.
+// onStateChange(idle | recording | working) lets the parent pause its wake word.
 
 const toBase64 = (blob) =>
   new Promise((resolve, reject) => {
@@ -14,8 +21,15 @@ const toBase64 = (blob) =>
     r.readAsDataURL(blob);
   });
 
-export default function VoiceInput({ lang, onText, disabled }) {
-  const [state, setState] = useState('idle'); // idle | recording | working
+const VoiceInput = forwardRef(function VoiceInput(
+  { lang, onText, onResult, onStateChange, disabled, endpoint = '/api/transcribe', maxMs = MAX_MS, autoStop = false, label = 'Speak your message', busyText = 'Writing it down…' },
+  ref,
+) {
+  const [state, setStateRaw] = useState('idle'); // idle | recording | working
+  const setState = (s) => {
+    setStateRaw(s);
+    onStateChange?.(s);
+  };
   const [error, setError] = useState('');
   const rec = useRef(null);
   const alive = useRef(true);
@@ -28,6 +42,8 @@ export default function VoiceInput({ lang, onText, disabled }) {
     },
     [],
   );
+
+  useImperativeHandle(ref, () => ({ start: () => !rec.current && state === 'idle' && start() }));
 
   async function start() {
     setError('');
@@ -49,6 +65,8 @@ export default function VoiceInput({ lang, onText, disabled }) {
     mr.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
       clearTimeout(rec.current?.timer);
+      clearInterval(rec.current?.poll);
+      rec.current?.ctx?.close().catch(() => {});
       rec.current = null;
       if (!alive.current) return;
       const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
@@ -60,7 +78,7 @@ export default function VoiceInput({ lang, onText, disabled }) {
       }
       setState('working');
       try {
-        const res = await fetch('/api/transcribe', {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ audio: await toBase64(blob), mime, lang }),
@@ -70,7 +88,8 @@ export default function VoiceInput({ lang, onText, disabled }) {
         if (!res.ok) throw new Error(out.error || 'failed');
         const text = String(out.transcript || '').trim();
         if (!alive.current) return;
-        if (text) onText(text);
+        if (onResult) onResult(out);
+        else if (text) onText(text);
         else setError('No words came through. Try again closer to the phone.');
       } catch (e) {
         if (alive.current)
@@ -80,7 +99,27 @@ export default function VoiceInput({ lang, onText, disabled }) {
       }
     };
     mr.start();
-    rec.current = { mr, timer: setTimeout(() => mr.state === 'recording' && mr.stop(), MAX_MS) };
+    rec.current = { mr, timer: setTimeout(() => mr.state === 'recording' && mr.stop(), maxMs) };
+    if (autoStop) {
+      // Stop on its own: 2 s of quiet after speech, or 8 s with nothing said.
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const an = ctx.createAnalyser();
+        an.fftSize = 2048;
+        ctx.createMediaStreamSource(stream).connect(an);
+        const buf = new Float32Array(an.fftSize);
+        const vad = createVad({ silenceMs: 2000, maxWaitMs: 8000, maxTotalMs: maxMs });
+        const t0 = performance.now();
+        rec.current.ctx = ctx;
+        rec.current.poll = setInterval(() => {
+          an.getFloatTimeDomainData(buf);
+          const ev = vad.push(rms(buf), performance.now() - t0);
+          if (ev?.startsWith('end') && mr.state === 'recording') mr.stop();
+        }, 100);
+      } catch {
+        /* no Web Audio: stops at maxMs or on a tap */
+      }
+    }
     setState('recording');
   }
 
@@ -93,16 +132,23 @@ export default function VoiceInput({ lang, onText, disabled }) {
         className={`icon-btn mic-btn ${state}`}
         disabled={disabled || state === 'working'}
         onClick={state === 'recording' ? stop : start}
-        aria-label={state === 'recording' ? 'Stop and write it down' : 'Speak your message'}
+        aria-label={state === 'recording' ? 'Stop and write it down' : label}
         aria-pressed={state === 'recording'}
       >
         {state === 'working' ? <span className="spin" /> : <Icon name={state === 'recording' ? 'x' : 'mic'} />}
       </button>
       {(state !== 'idle' || error) && (
         <p className={`small mic-status ${error ? 'err' : ''}`} role="status">
-          {error || (state === 'recording' ? 'Listening… tap ✕ when you’ve finished.' : 'Writing it down…')}
+          {error ||
+            (state === 'recording'
+              ? autoStop
+                ? 'Listening… I’ll stop when you finish talking.'
+                : 'Listening… tap ✕ when you’ve finished.'
+              : busyText)}
         </p>
       )}
     </>
   );
-}
+});
+
+export default VoiceInput;
