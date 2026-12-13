@@ -11,8 +11,8 @@
 //   - listening starts only on the elder's tap (or answering a protected call) and
 //     stops on Stop, Done, a scam verdict, MAX_SNIPPETS, or MAX_MS;
 //   - the phone holds only the last few seconds of audio, in memory, never on disk;
-//   - each check sends ONE short snippet (SNIPPET_MS, ~6 s), then it is gone. Between
-//     snippets there are gaps, so the server never receives the whole conversation;
+//   - each check sends ONE piece (SNIPPET_MS, 15 s), then it is gone; at most
+//     MAX_SNIPPETS pieces (~2 min) per call, then listening stops;
 //   - context between snippets is a one-line AI summary ("caller says he is CBI"),
 //     not audio and not the words;
 //   - on a protected call only the CALLER's voice is sent: the elder's voice never
@@ -27,12 +27,12 @@ import { addCheck } from './history.js';
 import { afterVerdict } from './session.js';
 
 export const GUARD = {
-  SNIPPET_MS: 6000, // audio sent per check: one short snippet, never the whole call
-  KEEP_MS: 8000, // audio the phone holds in memory at any moment
+  SNIPPET_MS: 15000, // audio sent per check: one 15-second piece
+  KEEP_MS: 17000, // audio the phone holds in memory at any moment
   FIRST_MS: 5000, // first check after 5 s, then
-  EVERY_MS: 6000, // 6 s after each answer (one check at a time; slow answers are hedged on the server)
+  EVERY_MS: 10000, // 10 s after each answer (one check at a time; slow answers are hedged on the server)
   MIN_HEARD_MS: 1500, // skip a check if nobody spoke since the last one
-  MAX_SNIPPETS: 12, // at most ~72 s of audio is ever checked, however long the call
+  MAX_SNIPPETS: 8, // at most 8 pieces (~2 min) are ever checked, however long the call
   MAX_MS: 3 * 60 * 1000, // stop listening after 3 minutes
   BLOCKED_MS: 5000, // pure digital silence this long: the phone is blocking the mic
   MAX_FAILURES: 3,
@@ -105,7 +105,10 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
     return;
   }
 
-  update({ phase: 'listening' });
+  // A protected call: the family laptop sees it live (status only, never words).
+  const tell = (st) => io.guardStatus?.({ ...st, of: G.MAX_SNIPPETS, sec: Math.round(G.SNIPPET_MS / 1000) });
+  update({ phase: 'listening', maxPieces: G.MAX_SNIPPETS, pieceSec: Math.round(G.SNIPPET_MS / 1000) });
+  tell({ phase: 'listening', piece: 0 });
   const ticker = setInterval(() => update({ elapsed: Math.round(mic.elapsedMs() / 1000) }), 1000);
   let last = null; // the latest clear verdict
   let notes = ''; // the AI's running summary of the call so far (memory only)
@@ -125,7 +128,8 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
       if (mic.heardMs() < G.MIN_HEARD_MS) continue;
       const wav = mic.window(G.SNIPPET_MS);
       if (!wav) continue;
-      update({ busy: true });
+      update({ busy: true, piece: guardState.checks + 1 });
+      tell({ phase: 'checking', piece: guardState.checks + 1 });
       const t0 = performance.now();
       let r;
       try {
@@ -162,6 +166,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
     io.show({ finished: true });
     return;
   }
+  if (!last) tell({ phase: 'ended', piece: guardState.checks });
   if (!last && stopCtl.signal.aborted) return io.home(); // stopped before anything was judged
   if (!last) {
     update({ phase: 'nothing' });
@@ -170,6 +175,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
     return;
   }
 
+  tell({ phase: last.risk === 'scam' ? 'scam' : 'ended', piece: guardState.checks, risk: last.risk });
   const verdict = {
     risk: last.risk,
     scam_type: last.scam_type,

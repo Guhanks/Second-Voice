@@ -79,6 +79,11 @@ export default function CallGuard({ lang, ui, onStop, onHome }) {
             </div>
           )}
           {g.claims && <p className="guard-claims">Caller says: {g.claims}</p>}
+          {g.phase === 'listening' && (
+            <p className="guard-pieces" aria-live="off">
+              🔒 {g.busy ? `Checking ${g.pieceSec}-second piece ${g.piece} of ${g.maxPieces}` : `${g.checks} of ${g.maxPieces} ${g.pieceSec}-second pieces checked`} · nothing stored
+            </p>
+          )}
           <p className="guard-private">🔒 {t(lang, 'guardPrivate')}</p>
           <button type="button" className="guard-stop" onClick={onStop}>
             {g.protectedCall ? '📵 Hang up' : t(lang, 'guardStop')}

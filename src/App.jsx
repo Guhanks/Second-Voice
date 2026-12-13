@@ -583,6 +583,7 @@ export default function App() {
       const inCall = {
         ...io,
         onScam: call.muteMine,
+        guardStatus: (st) => deviceApi.guardStatus(st),
         toCaller: async (text, lang) => {
           await call.sayToCaller(text, lang);
           call.hangUp();

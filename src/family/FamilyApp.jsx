@@ -33,6 +33,8 @@ export default function FamilyApp() {
   const [offline, setOffline] = useState(false);
   const [health, setHealth] = useState({});
   const [toast, setToast] = useState(null);
+  const [liveCall, setLiveCall] = useState(null); // a protected call being checked right now (status only)
+  const clearLive = useCallback(() => setLiveCall(null), []);
 
   const nav = useCallback((to) => {
     window.history.pushState(null, '', to);
@@ -91,6 +93,7 @@ export default function FamilyApp() {
         refresh();
         if (c.needsHelp) setToast({ kind: 'scam', text: `Needs you: ${c.note || 'said they are not well'}`, to: '/family' });
       },
+      guard: (g) => setLiveCall(g),
       missed: refresh,
       reply: refresh,
       deleted: refresh, // another member deleted the household: the next refresh signs out
@@ -271,6 +274,7 @@ export default function FamilyApp() {
 
   return (
     <div className="fam">
+      {liveCall && <LiveCall call={liveCall} elderName={state.household.elderName} onClose={clearLive} />}
       {toast && (
         <div className="toast">
           <button
@@ -308,6 +312,31 @@ export default function FamilyApp() {
           </div>
         </nav>
       )}
+    </div>
+  );
+}
+
+/** A protected call in progress on the elder's phone: which piece of the call, and the verdict. No words. */
+function LiveCall({ call, elderName, onClose }) {
+  const done = call.phase === 'ended' || call.phase === 'scam';
+  useEffect(() => {
+    // Gone after a verdict, or if the phone stops reporting (call dropped, app closed).
+    const id = setTimeout(onClose, done ? (call.phase === 'scam' ? 20000 : 8000) : 45000);
+    return () => clearTimeout(id);
+  }, [call, done, onClose]);
+  const where = call.line === 'phone' ? 'the Second Voice phone line' : 'a protected call';
+  let text;
+  if (call.phase === 'scam') text = `Scam stopped. The caller was told goodbye and the call was ended. Checked ${call.piece} ${call.sec || 15}-second piece${call.piece === 1 ? '' : 's'}.`;
+  else if (call.phase === 'ended') text = call.risk === 'safe' ? 'Call checked: it looked safe.' : 'The call ended.';
+  else if (call.phase === 'checking') text = `Checking ${call.sec || 15}-second piece ${call.piece} of ${call.of} · only the caller's voice · nothing stored`;
+  else text = `Listening for scam signs · only the caller's voice · nothing stored`;
+  return (
+    <div className={`live-call ${call.phase === 'scam' ? 'scam' : done ? 'done' : ''}`} role="status">
+      <span className="live-dot" aria-hidden="true" />
+      <span className="grow">
+        <strong>{call.phase === 'scam' ? `🚫 ${elderName}: scam call blocked` : `📞 ${elderName} is on ${where}`}</strong>
+        {text}
+      </span>
     </div>
   );
 }

@@ -10,7 +10,7 @@
 // up in logs and history). Live events and audio are fetched with the header too.
 import { analyze } from './analyze.js';
 import { alert as telegramAlert } from './alert.js';
-import { clearPhoneLine, incomingCall, phoneLineState, setPhoneLine, useAlertSender } from './phoneLine.js';
+import { clearPhoneLine, incomingCall, phoneLineState, setPhoneLine, useAlertSender, useStatusSender } from './phoneLine.js';
 import { tts } from './tts.js';
 import { listen, MAX_AUDIO_BYTES } from './listen.js';
 import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
@@ -97,6 +97,24 @@ export function health() {
 // ---------- Alert: the elder said "yes, tell my family" -----------------------
 
 useAlertSender((args) => sendAlert(args));
+useStatusSender((hh, st) => guardStatus(hh, st));
+
+const GUARD_PHASES = ['listening', 'checking', 'scam', 'safe', 'careful', 'ended'];
+/** Live call status for the family app: phase, which piece (and its length), risk. No words. */
+export function guardStatus(householdId, body) {
+  if (!GUARD_PHASES.includes(body?.phase)) return { status: 400, body: { error: 'bad_phase' } };
+  const n = (v) => (Number.isInteger(v) && v >= 0 && v <= 99 ? v : 0);
+  const status = {
+    phase: body.phase,
+    piece: n(body.piece),
+    of: n(body.of),
+    sec: n(body.sec),
+    risk: ['scam', 'suspicious', 'safe'].includes(body.risk) ? body.risk : null,
+    line: body.line === 'phone' ? 'phone' : 'app',
+    at: Date.now(),
+  };
+  return { ok: true, heard: publish('household', householdId, 'guard', status) };
+}
 
 // channel 'ivr': the feature-phone helpline simulator (ivr.js), never from a request body.
 async function sendAlert({ device, body }, channel = null) {
@@ -280,6 +298,8 @@ const routes = [
   R('GET', '/api/call/state', ({ query }) => callState(query.get('id'))),
   R('POST', '/api/call/end', ({ body }) => hangUp(body)),
   R('POST', '/api/device/call/answer', ({ device, body }) => answerCall(device, body), { auth: 'device' }),
+  // A protected call in progress: tell the family laptop live. Status only, never words.
+  R('POST', '/api/device/guard-status', ({ device, body }) => guardStatus(device.household_id, body), { auth: 'device' }),
   R('POST', '/api/device/call/end', ({ device, body }) => hangUp(body, device), { auth: 'device' }),
   // For a future Android CallScreeningService: is this incoming number reported?
   R('GET', '/api/device/numbers/check', ({ device, query }) => checkNumber(query.get('n'), deviceViewer(device)), { auth: 'device' }),
