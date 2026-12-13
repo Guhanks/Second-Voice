@@ -10,9 +10,8 @@ const MAX_MS = 20000;
 
 // endpoint / onResult: send the recording somewhere else and get the whole answer
 // (the voice sign-up uses /api/family/setup-fill). Default: /api/transcribe -> onText.
-// stopPhrase: keep recording through pauses until "Saathi over" (any of the 13
-// languages) is said; if the phone can't listen for it while recording, fall back
-// to stopping after 5 s of silence.
+// stopPhrase: stop when "Saathi over" (any of the 13 languages) is said, or after
+// 5 s of silence once they've spoken.
 // autoStop: stop by itself after ~2 s of silence once the person has spoken (no tap
 // needed: the "Hey Saathi" sign-up). ref.start() starts recording from outside.
 // onStateChange(idle | recording | working) lets the parent pause its wake word.
@@ -130,7 +129,7 @@ const VoiceInput = forwardRef(function VoiceInput(
       }
     };
     if (stopPhrase && wakeSupported()) {
-      // Pauses are fine: only "Saathi over" (or a tap, or maxMs) ends it.
+      // "Saathi over" ends it at once; 5 s of silence (or a tap, or maxMs) also does.
       let ended = false;
       rec.current.stopPhrase = listenForWakeWord({
         match: heardStopPhrase,
@@ -140,12 +139,10 @@ const VoiceInput = forwardRef(function VoiceInput(
         },
         onState: (st) => {
           if (st === 'listening') setPhrase(true);
-          else if (!ended && mr.state === 'recording') {
-            setPhrase(false);
-            stopOnSilence(5000); // this phone can't listen while recording: a longer pause ends it
-          }
+          else if (!ended && mr.state === 'recording') setPhrase(false);
         },
       });
+      stopOnSilence(5000);
     } else if (stopPhrase) stopOnSilence(5000);
     else if (autoStop) stopOnSilence(2000);
     setState('recording');
@@ -170,9 +167,11 @@ const VoiceInput = forwardRef(function VoiceInput(
           {error ||
             (state === 'recording'
               ? phrase
-                ? 'Listening… pause as much as you like. Say “Saathi over” when you’re done.'
+                ? 'Listening… say “Saathi over”, or stay quiet for 5 seconds, when you’re done.'
                 : stopPhrase || autoStop
-                ? 'Listening… I’ll stop when you finish talking.'
+                ? stopPhrase
+                  ? 'Listening… I’ll stop after 5 seconds of quiet.'
+                  : 'Listening… I’ll stop when you finish talking.'
                 : 'Listening… tap ✕ when you’ve finished.'
               : busyText)}
         </p>

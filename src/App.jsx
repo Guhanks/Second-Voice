@@ -859,6 +859,7 @@ export default function App() {
           <p className="caption">Connecting…</p>
         </main>
       )}
+      {screen === 'paired' && profile && <SayOnce text={t(profile.elderLang, 'protectedBy', { name: profile.family?.[0]?.name || '' })} lang={profile.elderLang} mode={settings.voiceMode} />}
       {screen === 'paired' && profile && (
         <main className="screen pair">
           <div className="paired-check">✓</div>
@@ -886,4 +887,12 @@ export default function App() {
       )}
     </div>
   );
+}
+
+/** Speaks a line once when it appears (e.g. "connected to your family"). */
+function SayOnce({ text, lang, mode }) {
+  useEffect(() => {
+    speak(text, lang, { mode }).catch(() => {});
+  }, [text, lang, mode]);
+  return null;
 }

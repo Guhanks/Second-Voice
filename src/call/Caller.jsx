@@ -43,11 +43,16 @@ export default function Caller() {
     setSaid('');
     setSecs(0);
     try {
+      let connected = null; // "Connected", spoken once; Second Voice's lines wait for it
       callRef.current = await dial({
         code,
         from,
-        onStatus: setStatus,
+        onStatus: (st) => {
+          setStatus(st);
+          if (st === 'connected' && !connected) connected = speak('Connected.', 'en', { rate: 0.95 }).catch(() => {});
+        },
         onSay: async ({ text, lang }) => {
+          await connected;
           setSaid(text);
           await speak(text, lang, { rate: 0.95 }); // what the scammer hears on the line
         },

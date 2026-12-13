@@ -242,7 +242,7 @@ export default function Onboarding({ onSignedIn, onDone }) {
                 {wake === 'listening' && mic === 'idle' && <span className="wake-dot" aria-label={`Listening for ${ASSISTANT.name}`} />}
                 <br />
                 <span className="muted small">
-                  {wake === 'listening' ? 'No need to tap. Or tap the mic.' : 'Tap the mic.'} Take your time, then say “Saathi over”. In any language: “I’m Priya, my number is 98765 43210. I call my mother Amma, she
+                  {wake === 'listening' ? 'No need to tap. Or tap the mic.' : 'Tap the mic.'} When you’re done, say “Saathi over” or just stay quiet for 5 seconds. In any language: “I’m Priya, my number is 98765 43210. I call my mother Amma, she
                   speaks Tamil, her number is 98765 01234.”
                 </span>
               </span>
