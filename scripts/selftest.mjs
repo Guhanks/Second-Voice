@@ -1168,5 +1168,35 @@ check('sign-up text: commands removed', withoutAssistantWords('Hey Saathi, I am 
 check('...in Hindi too', withoutAssistantWords('साथी, मैं प्रिया हूँ। साथी बस'), 'मैं प्रिया हूँ।');
 check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssistantWords('Hey Saathi I call her Amma. Saathi over')).fields.elderName), '"Amma"');
 
+// ---- Protected calls (demo of Second Voice carrying the call from the first ring) ----
+{
+  const { createCallLink, ring, callState, answerCall, hangUp, resetCallsForTests } = await import('../server/calls.js');
+  const { listenTo } = await import('../server/live.js');
+  resetCallsForTests();
+  const offer = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n';
+  const member = { household_id: 'hh_call_test' };
+  const { code } = createCallLink(member);
+  check('call link: a 6-digit code', /^\d{6}$/.test(code), true);
+  const err = (fn) => { try { fn(); return 'ok'; } catch (e) { return e.code || e.message; } };
+  check('ring: the elder\'s phone is offline', err(() => ring({ code, offer })), 'elder_offline');
+  check('ring: an unknown code', err(() => ring({ code: '000000', offer })), 'link_expired');
+  const heard = [];
+  const off = listenTo('device', 'hh_call_test', (event, data) => heard.push([event, data]));
+  check('ring: not a connection description', err(() => ring({ code, offer: '<script>' })), 'bad_offer');
+  const { body } = ring({ code, offer, from: 'Inspector <b>Sharma</b>' });
+  check('ring: the elder\'s phone rings, with a clean caller name', `${heard[0]?.[0]} ${heard[0]?.[1].from}`, 'call Inspector bSharmab');
+  check('...the caller sees it ringing', callState(body.id).status, 'ringing');
+  check('answer: only a phone of that household', err(() => answerCall({ household_id: 'hh_other' }, { id: body.id, answer: offer })), 'no_call');
+  answerCall({ household_id: 'hh_call_test' }, { id: body.id, answer: offer });
+  check('answer: the caller gets the answer', `${callState(body.id).status} ${callState(body.id).answer === offer}`, 'answered true');
+  hangUp({ id: body.id });
+  check('hang up: both sides told, nothing kept', `${callState(body.id).status} ${callState(body.id).answer} ${heard.some(([e]) => e === 'call-end')}`, 'ended null true');
+  const second = ring({ code, offer }).body.id;
+  hangUp({ id: second, decline: true }, { household_id: 'hh_call_test' });
+  check('decline: the caller hears "declined"', callState(second).status, 'declined');
+  off?.();
+  resetCallsForTests();
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

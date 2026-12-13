@@ -23,11 +23,13 @@ import { clearSpeechCache, prefetchSpeech, speak, stopSpeaking } from './lib/tts
 import { LANGS, detectLanguage } from './lib/languages.js';
 import { t } from './lib/i18n.js';
 import { loadDemoCase } from './lib/demo.js';
-import { releaseMic } from './lib/recorder.js';
+import { releaseMic, startStream } from './lib/recorder.js';
 import { cachedProfile, deviceApi, deviceToken, loadProfile, pairWithCode, unpair } from './lib/deviceApi.js';
 import { store, telHref } from './lib/http.js';
 import { registerSW, setManifest } from './lib/pwa.js';
 import InstallPrompt from './screens/InstallPrompt.jsx';
+import IncomingCall from './screens/IncomingCall.jsx';
+import { answer as answerWebCall, webCallSupported } from './lib/webcall.js';
 
 const setLevel = (v) => document.documentElement.style.setProperty('--level', v.toFixed(3));
 
@@ -119,6 +121,8 @@ export default function App() {
   const answerRef = useRef(null);
   const choiceRef = useRef(null);
   const guardStopRef = useRef(null); // Call Guard's Stop button
+  const [incoming, setIncoming] = useState(null); // a protected call ringing: { id, offer, from }
+  const callRef = useRef(null); // the protected call in progress
   const doneRef = useRef(null); // "I'm done" while the elder is speaking
   const goHomeRef = useRef(null);
   const afterHash = useRef(null); // the screen to show after a hash change we caused
@@ -320,6 +324,13 @@ export default function App() {
         connected = true;
       },
       reply: (m) => deliverReply(m),
+      // Protected calls (webcall.js): ring, another phone of the household answered, or it ended.
+      call: (c) => !sessionRef.current && webCallSupported() && setIncoming(c),
+      'call-taken': ({ id }) => setIncoming((c) => (c?.id === id ? null : c)),
+      'call-end': ({ id }) => {
+        setIncoming((c) => (c?.id === id ? null : c));
+        if (callRef.current?.id === id) callRef.current.remoteEnded();
+      },
       warning: (w) => deliverWarning(w),
       // The family deleted their household, or removed this phone.
       deleted: () => {
@@ -551,6 +562,45 @@ export default function App() {
 
   const startCheckin = () => run(checkinJob);
 
+  // A protected call: the call runs through Second Voice, so Call Guard hears both
+  // voices from the first second, silently. On a scam, the goodbye goes INTO the call
+  // (the caller hears it) and the call ends; then the usual warning, consent and alert.
+  const answerIncoming = () => {
+    const c = incoming;
+    setIncoming(null);
+    if (!c) return;
+    run(async (io) => {
+      let call;
+      try {
+        call = await answerWebCall(c);
+      } catch {
+        deviceApi.endCall(c.id);
+        goHome();
+        return;
+      }
+      callRef.current = { ...call, id: c.id };
+      call.onEnded(() => guardStopRef.current?.()); // the caller hung up: stop listening
+      const inCall = {
+        ...io,
+        onScam: call.muteMine,
+        toCaller: async (text, lang) => {
+          await call.sayToCaller(text, lang);
+          call.hangUp();
+        },
+      };
+      try {
+        await runCallGuard(inCall, { settings, stream: (o) => startStream({ ...o, source: call.mixed }) });
+      } finally {
+        call.hangUp();
+        callRef.current = null;
+      }
+    });
+  };
+  const declineIncoming = () => {
+    if (incoming) deviceApi.endCall(incoming.id, true);
+    setIncoming(null);
+  };
+
   const onAnswer = useCallback((answer) => {
     const resolve = answerRef.current;
     answerRef.current = null;
@@ -673,6 +723,7 @@ export default function App() {
           onDone={() => doneRef.current?.()}
         />
       )}
+      {incoming && <IncomingCall from={incoming.from} onAnswer={answerIncoming} onDecline={declineIncoming} />}
       {screen === 'guard' && (
         <CallGuard lang={lang} ui={ui} onStop={() => guardStopRef.current?.()} onHome={goHome} />
       )}

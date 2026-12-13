@@ -78,8 +78,10 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
   };
 
   io.screen('guard');
-  update({ phase: 'starting' });
-  await io.say(t(lang, 'guardStart'), lang); // also tells the caller someone is listening
+  update({ phase: 'starting', protectedCall: Boolean(io.toCaller) });
+  // A protected call (the call runs through Second Voice): listen silently from the
+  // first second. On speakerphone, say so: it also tells the caller someone is listening.
+  if (!io.toCaller) await io.say(t(lang, 'guardStart'), lang);
   if (signal.aborted) return;
   if (until.aborted) return io.home(); // Stop pressed during the intro: nothing was heard
 
@@ -106,7 +108,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
       await sleep(wait, until);
       wait = G.EVERY_MS;
       if (until.aborted) break;
-      if (mic.silentMs() >= G.BLOCKED_MS) {
+      if (!io.toCaller && mic.silentMs() >= G.BLOCKED_MS) {
         blocked = true; // the OS gives us zeros during the call: say so honestly
         break;
       }
@@ -191,12 +193,15 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
 
   if (verdict.risk === 'scam') {
     vibrate([500, 200, 500, 200, 900]);
+    io.onScam?.(); // a protected call: the caller stops hearing the elder's side
     update({ phase: 'scam' });
     // 1. To the caller, in their language. Fixed words, not AI text.
     const callerLang = isLang(last.caller_language) ? last.caller_language : replyLang;
     if (settings.guardSpeaks !== false) {
       update({ phase: 'scam', speakingTo: 'caller' });
-      await io.say(t(callerLang, 'guardToCaller'), callerLang);
+      // Through the call itself when it runs through Second Voice; else out loud in the room.
+      if (io.toCaller) await io.toCaller(t(callerLang, 'guardToCaller'), callerLang);
+      else await io.say(t(callerLang, 'guardToCaller'), callerLang);
       if (signal.aborted) return;
     }
     // 2. To the elder: what it is, and end the call.

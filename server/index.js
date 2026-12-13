@@ -25,17 +25,18 @@ const MIME = {
   '.wav': 'audio/wav',
 };
 
-// Sent with every response. The app loads nothing from other sites: scripts, styles,
+// Sent with every response. The app loads nothing from other sites except the two
+// theme fonts (Google Fonts: Playfair, Poppins). Scripts, styles,
 // images and API calls are all same-origin. 'blob:' scripts = the microphone's
 // AudioWorklet; 'unsafe-inline' styles = React style props.
 export const CSP = [
   "default-src 'self'",
   "script-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "connect-src 'self'",
-  "font-src 'self' data:",
+  "font-src 'self' data: https://fonts.gstatic.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
   "object-src 'none'",

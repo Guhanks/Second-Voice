@@ -15,6 +15,7 @@ import { listen, MAX_AUDIO_BYTES } from './listen.js';
 import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
 import { replies, replyAudio } from './replies.js';
 import { setupFill } from './setupFill.js';
+import { answerCall, callState, createCallLink, hangUp, ring } from './calls.js';
 import { purgeOld } from './db.js';
 import { admit, clientIp } from './limits.js';
 import {
@@ -264,6 +265,13 @@ const routes = [
       });
     },
   }), { auth: 'device' }),
+  // Protected calls (demo of Second Voice carrying the call from the first ring; server/calls.js).
+  R('POST', '/api/family/call-link', ({ member }) => createCallLink(member), { auth: 'member' }),
+  R('POST', '/api/call/ring', ({ body }) => ring(body), { limit: 'report' }),
+  R('GET', '/api/call/state', ({ query }) => callState(query.get('id'))),
+  R('POST', '/api/call/end', ({ body }) => hangUp(body)),
+  R('POST', '/api/device/call/answer', ({ device, body }) => answerCall(device, body), { auth: 'device' }),
+  R('POST', '/api/device/call/end', ({ device, body }) => hangUp(body, device), { auth: 'device' }),
   // For a future Android CallScreeningService: is this incoming number reported?
   R('GET', '/api/device/numbers/check', ({ device, query }) => checkNumber(query.get('n'), deviceViewer(device)), { auth: 'device' }),
 

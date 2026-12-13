@@ -1,0 +1,99 @@
+/* /call: the caller's side of a protected call (demo). Warm Terracotta theme. */
+.caller {
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 28px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: #fffbf5;
+  color: #1f1612;
+  font-family: 'Poppins', system-ui, 'Noto Sans', sans-serif;
+  font-size: 18px;
+}
+.caller h1 {
+  margin: 0;
+  font-family: 'Playfair', Georgia, serif;
+  font-size: 36px;
+  color: #7c2d12;
+}
+.caller-kicker {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #1b4d3e;
+}
+.caller-field span {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.caller-field input {
+  width: 100%;
+  font: inherit;
+  padding: 12px 14px;
+  border: 1.5px solid #8a776d;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f1612;
+}
+.caller-field input:focus-visible {
+  outline: 3px solid #7c2d12;
+  outline-offset: 2px;
+}
+.caller-status {
+  margin: 8px 0;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid #e2d5c8;
+  background: #ffffff;
+  font-size: 22px;
+  font-weight: 600;
+  text-align: center;
+}
+.caller-status.s-connected {
+  background: #d1fae5;
+  color: #064e3b;
+  border-color: #1b4d3e;
+}
+.caller-status.s-secondvoice,
+.caller-status.s-ended {
+  background: #ffedd5;
+  color: #431407;
+  border-color: #7c2d12;
+}
+.caller-said {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 4px solid #7c2d12;
+  background: #f5ece2;
+  border-radius: 8px;
+}
+.caller-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 20px;
+  font: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffffff;
+  cursor: pointer;
+}
+.caller-btn.call {
+  background: #1b4d3e;
+}
+.caller-btn.hang {
+  background: #ba1a1a;
+}
+.caller-btn:focus-visible {
+  outline: 4px solid #7c2d12;
+  outline-offset: 3px;
+}
+.caller-note {
+  margin: 0;
+  font-size: 15px;
+  color: #574942;
+}
