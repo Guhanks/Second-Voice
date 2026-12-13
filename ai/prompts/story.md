@@ -1,4 +1,6 @@
-Write one short story about this phone scam, for an elderly listener in India.
+Write one short story about this phone scam, for an elderly listener in India who speaks {{language}}.
+
+The whole story is in {{language}}, written in {{language}} script: the title, every line (the caller's too) and the tip. Not English, and not {{language}} written in English letters. Only the few English words such people really mix in (OTP, bank, police, parcel) may stay in English.
 
 <scam>
 {{scam}}

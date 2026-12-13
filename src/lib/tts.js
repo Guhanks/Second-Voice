@@ -58,8 +58,13 @@ let currentAudio = null;
 
 // style: 'calm' (verdicts, questions) or 'story' (Story time). timeoutMs: how long
 // to wait for the natural voice before using the phone voice instead.
+// When the server says the voice quota is used up (429), don't ask again for a
+// minute: each refused request only delays the phone's own voice.
+let cloudVoiceRestingUntil = 0;
+
 function fetchCloud(text, code, { style = 'calm', timeoutMs = 9000 } = {}) {
   const key = `${code}|${style}|${text}`;
+  if (!cloudCache.has(key) && Date.now() < cloudVoiceRestingUntil) return Promise.resolve(null);
   if (!cloudCache.has(key)) {
     const p = fetch('/api/tts', {
       method: 'POST',
@@ -68,7 +73,10 @@ function fetchCloud(text, code, { style = 'calm', timeoutMs = 9000 } = {}) {
       // Don't leave the elder in silence: after 9 s give up and use the phone voice.
       signal: AbortSignal.timeout(timeoutMs),
     })
-      .then((r) => (r.ok ? r.blob() : null))
+      .then((r) => {
+        if (r.status === 429) cloudVoiceRestingUntil = Date.now() + 60000;
+        return r.ok ? r.blob() : null;
+      })
       .then((b) => (b && b.size > 100 ? URL.createObjectURL(b) : null))
       .catch(() => null)
       .then((url) => {

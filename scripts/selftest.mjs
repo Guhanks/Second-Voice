@@ -543,6 +543,21 @@ check('...the story voice is one of them', (await tts({ text: 'hi', style: 'stor
   out = await tts({ text: 'kahani', lang: 'hi' });
   check('...credits used up: Gemini TTS is asked instead', `${seen[0].includes('sarvam')} ${out.body.error}`, 'true not_configured');
   delete process.env.SARVAM_API_KEY;
+  // The voice cache: an app phrase is voiced once, then replayed; personal text never kept.
+  process.env.GEMINI_API_KEY = 'test';
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: Buffer.from('RIFF-phrase').toString('base64'), mime_type: 'audio/wav' }] }] });
+  };
+  const ask = t('kn', 'checkinAsk');
+  await tts({ text: ask, lang: 'kn' });
+  out = await tts({ text: ask, lang: 'kn' });
+  check('voice cache: "How are you feeling today?" is voiced once, then replayed', `${calls} ${out.audio}`, '1 RIFF-phrase');
+  await tts({ text: 'The caller from 98765 43210 asked for your OTP.', lang: 'en' });
+  await tts({ text: 'The caller from 98765 43210 asked for your OTP.', lang: 'en' });
+  check("...a verdict about someone's call is never kept", calls, 3);
+  delete process.env.GEMINI_API_KEY;
   globalThis.fetch = keepFetch;
 }
 {
@@ -589,6 +604,11 @@ check('...the story voice is one of them', (await tts({ text: 'hi', style: 'stor
   check('a story with three paragraphs is fine', isStory(ok), true);
   check("...a paragraph too long to show and voice isn't", isStory({ ...ok, paragraphs: [n('a'), n('b'), n('x'.repeat(600))] }), false);
   check('...nor one with no tip', isStory({ ...ok, tip: undefined }), false);
+  const { inLanguage } = await import('../server/stories.js');
+  const kn = { title: 'ಶಾರದಮ್ಮನ ವಿಡಿಯೋ ಕಾಲ್', paragraphs: [{ lines: [{ who: 'narrator', text: 'ಅವರು ಟೀ ಕುಡೀತಾ ಇದ್ರು. ಆಗ phone ಬಂತು, CBI ಅಂತ ಹೇಳಿದ.' }] }], tip: 'OTP ಯಾರಿಗೂ ಹೇಳಬೇಡಿ.' };
+  check('a Kannada story in Kannada script (with OTP, CBI, phone) is Kannada', inLanguage(kn, 'kn'), true);
+  check("...one that came back in English isn't served to Kannada listeners", inLanguage({ ...kn, title: 'Sharadamma avara video call', paragraphs: [{ lines: [{ who: 'narrator', text: 'You know Sharadamma from Jayanagar. She was having tea.' }] }], tip: 'Never share the OTP.' }, 'kn'), false);
+  check('...nor one in Tamil', inLanguage({ ...kn, title: 'சாரதாம்மா', paragraphs: [{ lines: [{ who: 'narrator', text: 'அவங்க டீ குடிச்சிட்டு இருந்தாங்க.' }] }], tip: 'யாருக்கும் சொல்லாதீங்க.' }, 'kn'), false);
   check('...nor one with a speaker we have no voice for', isStory({ ...ok, paragraphs: [n('a'), n('b'), { lines: [{ who: 'elder', text: 'hi' }] }] }), false);
   const lines = [
     { who: 'narrator', text: 'The phone rang. <short pause> It was not her son.' },

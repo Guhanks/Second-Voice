@@ -6,7 +6,7 @@
 // another like a radio programme, in the elder's own language.
 // Stories are generated once by Gemini and cached per language, so the free
 // quota is spent on new stories only, never on repeats.
-import { isLang, LANGS } from '../src/lib/languages.js';
+import { isLang, LANGS, scriptShare } from '../src/lib/languages.js';
 import { getDb, newId, now } from './db.js';
 import { fail, generateJson } from './gemini.js';
 import { synthesizeStory } from './tts.js';
@@ -94,6 +94,13 @@ export function pickTheme(toldTypes, rnd = Math.random) {
 }
 
 const isLine = (l) => ['narrator', 'caller'].includes(l?.who) && typeof l.text === 'string' && l.text.length <= 600;
+// A story for Kannada listeners must be in Kannada: mostly Kannada letters, with
+// room for the English words people mix in. (The model has answered in English.)
+const MIN_SCRIPT_SHARE = 0.6;
+const storyText = (v) =>
+  [v.title, ...(v.paragraphs || []).map((p) => (typeof p === 'string' ? p : (p?.lines || []).map((l) => l?.text).join(' '))), v.tip].join(' ');
+export const inLanguage = (v, lang) => scriptShare(stripCues(storyText(v)), lang) >= MIN_SCRIPT_SHARE;
+
 export const isStory = (v) =>
   typeof v?.title === 'string' &&
   v.title.trim().length > 0 &&
@@ -116,7 +123,10 @@ export async function nextStory({ lang, after }) {
   const cached = db
     .prepare('SELECT * FROM stories WHERE lang = ? ORDER BY created_at')
     .all(lang)
-    .filter((row) => parse(row).kind === KIND);
+    .filter((row) => {
+      const v = parse(row);
+      return v.kind === KIND && inLanguage({ title: row.title, ...v }, lang); // never serve one in the wrong language
+    });
   const pool = cached.filter((s) => s.id !== after);
   const wantNew = cached.length < ENOUGH_CACHED || Math.random() < NEW_STORY_CHANCE;
 
@@ -127,7 +137,7 @@ export async function nextStory({ lang, after }) {
       system: PROMPTS.storyWriter,
       parts: [{ text: PROMPT(lang, theme, cached.map((s) => s.title).slice(-20)) }],
       schema: SCHEMA,
-      validate: isStory,
+      validate: (v) => isStory(v) && inLanguage(v, lang), // wrong language: the next model tries
       firstTimeoutMs: 20000,
       laterTimeoutMs: 15000,
       hedgeMs: 0, // not urgent: never spend a second request on a story
