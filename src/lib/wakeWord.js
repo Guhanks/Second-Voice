@@ -16,10 +16,29 @@ export function heardWakeWord(text, words = ASSISTANT.wakeWords) {
 }
 
 /**
- * Listen until the name is said, then call onWake() once and stop.
+ * "Saathi over" (or "Saathi bas", "Saathi mudinjathu"… in any of the 13 languages):
+ * the name, then a "done" word within the next three words. The name alone, or
+ * "over" alone ("my number is over there"), doesn't count.
+ */
+export function heardStopPhrase(text, a = ASSISTANT) {
+  const words = squash(text).split(' ');
+  const names = a.wakeWords.map((w) => squash(w).split(' '));
+  const stops = a.stopWords.map((w) => squash(w).split(' '));
+  const at = (list, i) => list.find((p) => p.every((w, k) => words[i + k] === w));
+  for (let i = 0; i < words.length; i++) {
+    const name = at(names, i);
+    if (!name) continue;
+    for (let j = i + name.length; j <= i + name.length + 2 && j < words.length; j++) if (at(stops, j)) return true;
+  }
+  return false;
+}
+
+/**
+ * Listen until the name is said (or, with match = heardStopPhrase, "Saathi over"),
+ * then call onWake() once and stop.
  * onState: 'listening' | 'denied' | 'off'. Returns stop().
  */
-export function listenForWakeWord({ lang = 'en-IN', onWake, onState = () => {} } = {}) {
+export function listenForWakeWord({ lang = 'en-IN', onWake, onState = () => {}, match = heardWakeWord } = {}) {
   const SR = getSR();
   if (!SR) {
     onState('off');
@@ -42,9 +61,9 @@ export function listenForWakeWord({ lang = 'en-IN', onWake, onState = () => {} }
       failures = 0;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const alts = [...e.results[i]].map((a) => a.transcript);
-        if (alts.some((t) => heardWakeWord(t))) {
+        if (alts.some((t) => match(t))) {
+          onWake?.(); // first, so a listener knows why it stopped
           stop();
-          onWake?.();
           return;
         }
       }
@@ -53,6 +72,9 @@ export function listenForWakeWord({ lang = 'en-IN', onWake, onState = () => {} }
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         stopped = true;
         onState('denied');
+      } else if (e.error === 'audio-capture') {
+        stopped = true; // the mic is busy (some phones can't recognise while recording)
+        onState('off');
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') failures++;
     };
     rec.onend = () => {

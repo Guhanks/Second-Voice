@@ -20,7 +20,8 @@ import { SCAMS } from '../src/lib/scams.js';
 import { runCallGuard } from '../src/lib/callGuard.js';
 import { LANG_CODES } from '../src/lib/languages.js';
 import { retryDelayMs } from '../server/gemini.js';
-import { heardWakeWord } from '../src/lib/wakeWord.js';
+import { heardWakeWord, heardStopPhrase } from '../src/lib/wakeWord.js';
+import { withoutAssistantWords } from '../server/setupFill.js';
 import { setupFill, readByRules, checkAnswer, normalizePhone, saidDigits } from '../server/setupFill.js';
 
 let passed = 0;
@@ -1157,6 +1158,15 @@ check('wake word: "Hey Saathi"', heardWakeWord('Hey Saathi'), true);
 check('...as the recogniser may write it', ['hey sathi', 'Hi Sarthi,', 'ok saathy', 'hey second voice'].every((t) => heardWakeWord(t)), true);
 check('...not inside another word ("Sathish")', heardWakeWord('my brother Sathish called'), false);
 check('...not ordinary speech', heardWakeWord('my mother speaks Tamil'), false);
+
+// ---- "Saathi over": ends a voice sign-up recording, in any of the 13 languages ----
+check('stop phrase: "Saathi over"', heardStopPhrase('my number is 98765 43210. Saathi over.'), true);
+check('...in other languages', ['saathi bas', 'Sathi ho gaya', 'saathi mudinjathu', 'saathi aytu', 'sathi kazhinju', 'saathi shesh', 'साथी बस', 'saathi zala'].every((t) => heardStopPhrase(t)), true);
+check('...a pause or "over" alone doesn\'t stop it', ['she lives over there', 'Hey Saathi, I am Priya', 'my number is'].some((t) => heardStopPhrase(t)), false);
+check('...nor a long way after the name', heardStopPhrase('Saathi my mother speaks Tamil and that is over'), false);
+check('sign-up text: commands removed', withoutAssistantWords('Hey Saathi, I am Priya, my number is 98765 43210. Saathi over.'), 'I am Priya, my number is 98765 43210.');
+check('...in Hindi too', withoutAssistantWords('साथी, मैं प्रिया हूँ। साथी बस'), 'मैं प्रिया हूँ।');
+check('..."Saathi" never becomes a name', JSON.stringify(readByRules(withoutAssistantWords('Hey Saathi I call her Amma. Saathi over')).fields.elderName), '"Amma"');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

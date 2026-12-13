@@ -172,8 +172,9 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
 
   const reportCard = alert && (
     <div className="card-f">
-      <h2>Report it</h2>
+      <h2>{alert.moneyAtRisk ? 'Report it: 1930' : 'If money was lost: 1930'}</h2>
       <p className="muted small" style={{ marginTop: 0 }}>
+        {alert.moneyAtRisk ? '' : 'Money, an OTP or a PIN already gone? Then it goes to the cyber-crime helpline, not Chakshu. '}
         We write the complaint for you. Check it, add the caller’s number, then file it on the national portal.
       </p>
       {report === null && (
@@ -308,6 +309,8 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
             </div>
           )}
 
+          {!alert.moneyAtRisk && alert.risk !== 'safe' && <ChakshuCard alert={alert} elderName={h.elderName} />}
+
           {!alert.moneyAtRisk && reportCard}
 
           {alert.status !== 'resolved' ? (
@@ -329,6 +332,72 @@ export function AlertDetail({ id, state, nav, refresh, health }) {
             <p className="ok-msg">✓ Marked as sorted out.</p>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+// Sanchar Saathi (Chakshu): the Department of Telecommunications' service for reporting
+// a fraud call when NO money was lost (money lost -> 1930 / cybercrime.gov.in). It has
+// no API, so we write the report text, copy it, and open the official page for the
+// family to file. Second Voice is independent: it only points people there.
+const CHAKSHU_URL = 'https://sancharsaathi.gov.in/sfc/';
+const CHAKSHU_KIND = {
+  digital_arrest: 'Impersonation as a government official (police, CBI, customs)',
+  fake_authority: 'Impersonation as a government official',
+  parcel_drugs: 'Impersonation as a government official (courier / customs / police)',
+  relative_in_trouble: 'Impersonation as a relative or friend',
+  fake_kyc: 'KYC update / bank account related',
+  otp_upi_pin: 'KYC update / bank account related (asked for OTP or PIN)',
+  refund_cashback: 'Fake refund or cashback',
+  remote_access_app: 'Asked to install a screen-sharing / remote app',
+  electricity_disconnection: 'Impersonation as a service provider (electricity bill)',
+  lottery_prize: 'Fake lottery, prize or gift offer',
+  investment_or_job: 'Fake investment or job offer',
+};
+
+export function ChakshuCard({ alert, elderName }) {
+  const [number, setNumber] = useState('');
+  const [done, setDone] = useState(false);
+  const when = new Date(alert.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const text = [
+    `Suspected fraud call to my parent (${elderName}). No money was lost.`,
+    `Caller number: ${number.trim() || '[add the number]'}`,
+    `Date and time: ${when}`,
+    `Type: ${CHAKSHU_KIND[alert.scamType] || 'Suspected fraud call'}`,
+    `What the caller did: ${alert.summary || alert.reason}`,
+  ].join('\n');
+  return (
+    <div className="card-f chakshu">
+      <h2>Report the number to the government</h2>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        No money lost? Report it on <b>Sanchar Saathi → Chakshu</b>, the Government of India’s service for fraud calls. Reported
+        numbers can be checked and cut off for everyone. Second Voice is independent; we write the report, you file it.
+      </p>
+      <label className="field">
+        <span>The caller’s number</span>
+        <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+91 98XXX XXXXX" inputMode="tel" />
+        <small>From {elderName}’s call history. Chakshu needs it.</small>
+      </label>
+      <pre className="report-text">{text}</pre>
+      <div className="btn-row">
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => {
+            navigator.clipboard?.writeText(text).catch(() => {});
+            window.open(CHAKSHU_URL, '_blank', 'noopener');
+            setDone(true);
+          }}
+        >
+          <Icon name="copy" /> Copy and open Sanchar Saathi
+        </button>
+      </div>
+      {done && (
+        <p className="note">
+          Copied. On the Chakshu page choose “Call”, pick the closest category, paste this as the description, and verify with
+          your own mobile number (an OTP comes to you, not to {elderName}).
+        </p>
       )}
     </div>
   );
