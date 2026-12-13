@@ -10,6 +10,7 @@
 // up in logs and history). Live events and audio are fetched with the header too.
 import { analyze } from './analyze.js';
 import { alert as telegramAlert } from './alert.js';
+import { backupConfigured } from './backup.js';
 import { clearPhoneLine, incomingCall, phoneLineState, setPhoneLine, useAlertSender, useStatusSender } from './phoneLine.js';
 import { tts } from './tts.js';
 import { listen, MAX_AUDIO_BYTES } from './listen.js';
@@ -88,6 +89,7 @@ export function health() {
       // Family replies read back from Telegram: only on a single-family install.
       telegramReplies: Boolean(process.env.TELEGRAM_BOT_TOKEN) && process.env.TELEGRAM_REPLIES === 'on',
       push: true, // Web Push needs no key: one is generated on first start
+      backup: backupConfigured(), // families and paired phones survive a restart (backup.js)
       // Real calls to the 1930 helpline only when switched on for launch; off while testing.
       emergencyCalls: process.env.ALLOW_EMERGENCY_CALLS === 'true',
     },
