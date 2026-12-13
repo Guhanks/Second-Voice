@@ -326,15 +326,18 @@ function LiveCall({ call, elderName, onClose }) {
   }, [call, done, onClose]);
   const where = call.line === 'phone' ? 'the Second Voice phone line' : 'a protected call';
   let text;
-  if (call.phase === 'scam') text = `Scam stopped. The caller was told goodbye and the call was ended. Checked ${call.piece} ${call.sec || 15}-second piece${call.piece === 1 ? '' : 's'}.`;
+  if (call.phase === 'scam' && call.of === 1) text = `Scam caller stopped before ${elderName}'s phone even rang. They heard "busy, call back later".`;
+  else if (call.phase === 'scam') text = `Scam stopped. The caller was told goodbye and the call was ended. Checked ${call.piece} ${call.sec || 15}-second piece${call.piece === 1 ? '' : 's'}.`;
   else if (call.phase === 'ended') text = call.risk === 'safe' ? 'Call checked: it looked safe.' : 'The call ended.';
+  else if (call.phase === 'screening') text = `Second Voice answered first and is checking the caller · ${elderName}'s phone is not ringing yet`;
+  else if (call.phase === 'ringing') text = `Checked. ${elderName}'s phone is ringing now`;
   else if (call.phase === 'checking') text = `Checking ${call.sec || 15}-second piece ${call.piece} of ${call.of} · only the caller's voice · nothing stored`;
   else text = `Listening for scam signs · only the caller's voice · nothing stored`;
   return (
     <div className={`live-call ${call.phase === 'scam' ? 'scam' : done ? 'done' : ''}`} role="status">
       <span className="live-dot" aria-hidden="true" />
       <span className="grow">
-        <strong>{call.phase === 'scam' ? `🚫 ${elderName}: scam call blocked` : `📞 ${elderName} is on ${where}`}</strong>
+        <strong>{call.phase === 'scam' ? `🚫 ${elderName}: scam call blocked` : call.phase === 'screening' ? `🛡️ A call to ${elderName} is being screened` : `📞 ${elderName} is on ${where}`}</strong>
         {text}
       </span>
     </div>

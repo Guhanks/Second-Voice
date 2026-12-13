@@ -63,6 +63,7 @@ export async function dial({ code, from, onStatus, onSay }) {
       onStatus('secondvoice');
       await onSay?.(m);
       channel.readyState === 'open' && channel.send(JSON.stringify({ type: 'said' }));
+      if (!ended) onStatus('connected');
     }
   };
 
@@ -122,8 +123,11 @@ export async function dial({ code, from, onStatus, onSay }) {
  *  - muteMine(): stop sending the elder's microphone
  *  - hangUp(), and onEnded(fn) for when the caller hangs up
  */
-export async function answer({ id, offer }) {
+export async function answer({ id, offer }, { silent = false } = {}) {
   const mic = await navigator.mediaDevices.getUserMedia(MIC);
+  // Screening: Second Voice answers first. The elder's phone stays silent and its mic
+  // off until connect(), so the caller hears only Second Voice.
+  if (silent) mic.getTracks().forEach((t) => (t.enabled = false));
   const pc = new RTCPeerConnection({ iceServers: ICE });
   mic.getTracks().forEach((t) => pc.addTrack(t, mic));
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -135,13 +139,19 @@ export async function answer({ id, offer }) {
   const heard = [];
   let endedFn = () => {};
   let ended = false;
+  let connected = !silent;
   pc.ontrack = (e) => {
     const remote = e.streams[0] || new MediaStream([e.track]);
     audio = playRemote(remote); // the elder hears the caller
+    if (silent && !connected) audio.muted = true;
     ctx.createMediaStreamSource(remote).connect(callerOut); // and Call Guard hears only the caller
   };
+  let channelOpen;
+  const channelReady = new Promise((resolve) => (channelOpen = resolve));
   pc.ondatachannel = (e) => {
     channel = e.channel;
+    if (channel.readyState === 'open') channelOpen();
+    else channel.addEventListener('open', () => channelOpen(), { once: true });
     channel.onmessage = (m) => {
       try {
         if (JSON.parse(m.data).type === 'said') heard.splice(0).forEach((fn) => fn());
@@ -176,14 +186,25 @@ export async function answer({ id, offer }) {
 
   return {
     callerVoice: callerOut.stream,
+    /** false: the browser blocked audio (no tap on this page yet), so Call Guard would hear silence. */
+    audioOk: ctx.state === 'running',
+    /** After screening: put the caller through (the elder hears them, and they hear the elder). */
+    connect: () => {
+      connected = true;
+      mic.getTracks().forEach((t) => (t.enabled = true));
+      if (audio) audio.muted = false;
+    },
     muteMine: () => mic.getTracks().forEach((t) => (t.enabled = false)),
-    sayToCaller: (text, lang) =>
-      new Promise((resolve) => {
+    sayToCaller: async (text, lang) => {
+      // Just answered: the line to the caller opens a moment later (wait up to 8 s).
+      if (!channel || channel.readyState !== 'open') await Promise.race([channelReady, new Promise((r) => setTimeout(r, 8000))]);
+      return new Promise((resolve) => {
         if (!channel || channel.readyState !== 'open') return resolve(false);
         const timer = setTimeout(() => resolve(false), 15000);
         heard.push(() => (clearTimeout(timer), resolve(true)));
         channel.send(JSON.stringify({ type: 'say', text, lang }));
-      }),
+      });
+    },
     hangUp: () => {
       deviceApi.endCall(id);
       close();

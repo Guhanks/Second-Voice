@@ -3,7 +3,26 @@
 // big red Decline. Rings and vibrates until answered, declined or missed.
 import { useEffect } from 'react';
 
-export default function IncomingCall({ from, onAnswer, onDecline }) {
+const CHECKED = {
+  safe: { cls: 'safe', text: '✅ Checked by Second Voice: looks safe' },
+  careful: { cls: 'careful', text: '⚠️ Checked by Second Voice: be careful, never share an OTP or money' },
+  unclear: { cls: 'careful', text: '🛡️ Second Voice could not tell. Be careful.' },
+};
+
+/** Second Voice is answering a call first: this phone stays quiet (no ring). */
+export function Screening({ from }) {
+  return (
+    <div className="screening-card" role="status" aria-live="polite">
+      <span className="spinner small" aria-hidden="true" />
+      <span>
+        <strong>🛡️ Second Voice is checking a call</strong>
+        From {from}. Your phone will ring only if it is safe.
+      </span>
+    </div>
+  );
+}
+
+export default function IncomingCall({ from, checked, onAnswer, onDecline }) {
   useEffect(() => {
     let ctx = null;
     let stop = false;
@@ -52,7 +71,14 @@ export default function IncomingCall({ from, onAnswer, onDecline }) {
         {String(from || '?').trim().charAt(0).toUpperCase()}
       </div>
       <h1 className="incoming-from">{from}</h1>
-      <p className="incoming-guard">🛡️ Protected by Second Voice</p>
+      {checked ? (
+        <p className={`incoming-guard checked ${CHECKED[checked.kind]?.cls || ''}`}>
+          {(CHECKED[checked.kind] || CHECKED.unclear).text}
+          {checked.claims && <small>Caller says: {checked.claims}</small>}
+        </p>
+      ) : (
+        <p className="incoming-guard">🛡️ Protected by Second Voice</p>
+      )}
       <div className="incoming-actions">
         <button type="button" className="incoming-btn decline" onClick={onDecline} aria-label="Decline">
           <span aria-hidden="true">📵</span>

@@ -99,7 +99,7 @@ export function health() {
 useAlertSender((args) => sendAlert(args));
 useStatusSender((hh, st) => guardStatus(hh, st));
 
-const GUARD_PHASES = ['listening', 'checking', 'scam', 'safe', 'careful', 'ended'];
+const GUARD_PHASES = ['screening', 'ringing', 'listening', 'checking', 'scam', 'safe', 'careful', 'ended'];
 /** Live call status for the family app: phase, which piece (and its length), risk. No words. */
 export function guardStatus(householdId, body) {
   if (!GUARD_PHASES.includes(body?.phase)) return { status: 400, body: { error: 'bad_phase' } };
@@ -287,7 +287,7 @@ const routes = [
     },
   }), { auth: 'device' }),
   // Protected calls (demo of Second Voice carrying the call from the first ring; server/calls.js).
-  R('POST', '/api/family/call-link', ({ member }) => createCallLink(member), { auth: 'member' }),
+  R('POST', '/api/family/call-link', ({ member, body }) => createCallLink(member, body), { auth: 'member' }),
   // The real phone line (Twilio): the family switches it on for the elder, once.
   R('GET', '/api/family/phone-line', ({ member }) => phoneLineState(member), { auth: 'member' }),
   R('POST', '/api/family/phone-line', ({ member, body }) => setPhoneLine(member, body), { auth: 'member' }),
