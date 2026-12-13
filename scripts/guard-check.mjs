@@ -20,7 +20,7 @@ if (existsSync('.env')) {
 // The phone's own timing (src/lib/callGuard.js).
 const FIRST_S = GUARD.FIRST_MS / 1000;
 const EVERY_S = GUARD.EVERY_MS / 1000;
-const WINDOW_S = GUARD.WINDOW_MS / 1000;
+const WINDOW_S = GUARD.SNIPPET_MS / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const meta = Object.fromEntries(JSON.parse(readFileSync('eval/calls.json', 'utf8')).map((c) => [c.id, c]));

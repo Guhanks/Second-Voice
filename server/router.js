@@ -10,6 +10,7 @@
 // up in logs and history). Live events and audio are fetched with the header too.
 import { analyze } from './analyze.js';
 import { alert as telegramAlert } from './alert.js';
+import { clearPhoneLine, incomingCall, phoneLineState, setPhoneLine, useAlertSender } from './phoneLine.js';
 import { tts } from './tts.js';
 import { listen, MAX_AUDIO_BYTES } from './listen.js';
 import { transcribe, MAX_AUDIO_B64 } from './transcribe.js';
@@ -94,6 +95,8 @@ export function health() {
 }
 
 // ---------- Alert: the elder said "yes, tell my family" -----------------------
+
+useAlertSender((args) => sendAlert(args));
 
 // channel 'ivr': the feature-phone helpline simulator (ivr.js), never from a request body.
 async function sendAlert({ device, body }, channel = null) {
@@ -267,6 +270,12 @@ const routes = [
   }), { auth: 'device' }),
   // Protected calls (demo of Second Voice carrying the call from the first ring; server/calls.js).
   R('POST', '/api/family/call-link', ({ member }) => createCallLink(member), { auth: 'member' }),
+  // The real phone line (Twilio): the family switches it on for the elder, once.
+  R('GET', '/api/family/phone-line', ({ member }) => phoneLineState(member), { auth: 'member' }),
+  R('POST', '/api/family/phone-line', ({ member, body }) => setPhoneLine(member, body), { auth: 'member' }),
+  R('DELETE', '/api/family/phone-line', ({ member }) => clearPhoneLine(member), { auth: 'member' }),
+  // Twilio's webhook for a call to the line (checked against Twilio's signature).
+  R('POST', '/api/twilio/voice', (ctx) => incomingCall(ctx), { raw: 64 * 1024, limit: 'report' }),
   R('POST', '/api/call/ring', ({ body }) => ring(body), { limit: 'report' }),
   R('GET', '/api/call/state', ({ query }) => callState(query.get('id'))),
   R('POST', '/api/call/end', ({ body }) => hangUp(body)),

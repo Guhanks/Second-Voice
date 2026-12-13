@@ -589,7 +589,7 @@ export default function App() {
         },
       };
       try {
-        await runCallGuard(inCall, { settings, stream: (o) => startStream({ ...o, source: call.mixed }) });
+        await runCallGuard(inCall, { settings, stream: (o) => startStream({ ...o, source: call.callerVoice }) });
       } finally {
         call.hangUp();
         callRef.current = null;

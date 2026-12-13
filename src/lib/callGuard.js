@@ -7,9 +7,17 @@
 //   3. tells the elder, in theirs, to end the call,
 //   4. then the usual consent → family alert → family voice (session.js).
 //
-// Privacy: listening starts only on the elder's tap and stops on Stop, Done, a
-// verdict, or after MAX_MS. Only the last 30 s of audio is held, in memory. The
-// family receives a one-line summary, never the call's words.
+// Privacy, by design (not by promise):
+//   - listening starts only on the elder's tap (or answering a protected call) and
+//     stops on Stop, Done, a scam verdict, MAX_SNIPPETS, or MAX_MS;
+//   - the phone holds only the last few seconds of audio, in memory, never on disk;
+//   - each check sends ONE short snippet (SNIPPET_MS, ~6 s), then it is gone. Between
+//     snippets there are gaps, so the server never receives the whole conversation;
+//   - context between snippets is a one-line AI summary ("caller says he is CBI"),
+//     not audio and not the words;
+//   - on a protected call only the CALLER's voice is sent: the elder's voice never
+//     leaves the phone;
+//   - nothing is stored on the server; the family gets a one-line summary only.
 
 import { t } from './i18n.js';
 import { isLang } from './languages.js';
@@ -19,10 +27,12 @@ import { addCheck } from './history.js';
 import { afterVerdict } from './session.js';
 
 export const GUARD = {
-  WINDOW_MS: 20000, // audio sent per check: long enough for a whole demand
+  SNIPPET_MS: 6000, // audio sent per check: one short snippet, never the whole call
+  KEEP_MS: 8000, // audio the phone holds in memory at any moment
   FIRST_MS: 5000, // first check after 5 s, then
   EVERY_MS: 6000, // 6 s after each answer (one check at a time; slow answers are hedged on the server)
   MIN_HEARD_MS: 1500, // skip a check if nobody spoke since the last one
+  MAX_SNIPPETS: 12, // at most ~72 s of audio is ever checked, however long the call
   MAX_MS: 3 * 60 * 1000, // stop listening after 3 minutes
   BLOCKED_MS: 5000, // pure digital silence this long: the phone is blocking the mic
   MAX_FAILURES: 3,
@@ -85,7 +95,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
   if (signal.aborted) return;
   if (until.aborted) return io.home(); // Stop pressed during the intro: nothing was heard
 
-  const mic = await open({ signal: until, onLevel: io.level });
+  const mic = await open({ signal: until, onLevel: io.level, keepMs: G.KEEP_MS });
   if (mic.status !== 'ok') {
     if (signal.aborted) return;
     if (until.aborted) return io.home(); // Stop pressed while the mic permission was being asked
@@ -104,7 +114,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
   let firstAt = 0;
   let wait = G.FIRST_MS;
   try {
-    while (!until.aborted && mic.elapsedMs() < G.MAX_MS) {
+    while (!until.aborted && mic.elapsedMs() < G.MAX_MS && guardState.checks < G.MAX_SNIPPETS) {
       await sleep(wait, until);
       wait = G.EVERY_MS;
       if (until.aborted) break;
@@ -113,7 +123,7 @@ export async function runCallGuard(io, { settings, listen = listenAudio, stream:
         break;
       }
       if (mic.heardMs() < G.MIN_HEARD_MS) continue;
-      const wav = mic.window(G.WINDOW_MS);
+      const wav = mic.window(G.SNIPPET_MS);
       if (!wav) continue;
       update({ busy: true });
       const t0 = performance.now();
