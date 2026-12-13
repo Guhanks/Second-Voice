@@ -164,21 +164,25 @@ export async function record({ signal, done, silenceMs = 3000, maxWaitMs = 20000
  *  - silentMs(): how long the input has been pure digital zeros (a phone that blocks
  *    the mic during a call delivers exactly this, not quiet noise)
  */
-export async function startStream({ signal, onLevel, keepMs = 30000, speechLevel = 0.012 } = {}) {
+export async function startStream({ signal, onLevel, keepMs = 30000, speechLevel = 0.012, source: given = null } = {}) {
   if (!recorderSupported()) return { status: 'unsupported' };
   if (signal?.aborted) return { status: 'aborted' };
-  let mic;
-  try {
-    mic = await openMic();
-  } catch (err) {
-    const denied = err?.name === 'NotAllowedError' || err?.name === 'NotFoundError' || err?.name === 'SecurityError';
-    return { status: denied ? 'denied' : 'error' };
+  // `source`: listen to this stream instead of the microphone (a protected call: both
+  // voices, mixed). It belongs to the call, so it isn't counted or released here.
+  let mic = given;
+  if (!mic) {
+    try {
+      mic = await openMic();
+    } catch (err) {
+      const denied = err?.name === 'NotAllowedError' || err?.name === 'NotFoundError' || err?.name === 'SecurityError';
+      return { status: denied ? 'denied' : 'error' };
+    }
   }
   if (signal?.aborted) {
-    if (!users) releaseMic();
+    if (!users && !given) releaseMic();
     return { status: 'aborted' };
   }
-  users += 1;
+  if (!given) users += 1;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   let ctx;
   try {
@@ -214,7 +218,7 @@ export async function startStream({ signal, onLevel, keepMs = 30000, speechLevel
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    users = Math.max(0, users - 1);
+    if (!given) users = Math.max(0, users - 1);
     signal?.removeEventListener('abort', stop);
     try {
       source?.disconnect();

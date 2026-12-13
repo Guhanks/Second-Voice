@@ -68,7 +68,9 @@ export default function CallGuard({ lang, ui, onStop, onHome }) {
       {!ended && (
         <>
           <h1 className="guard-title">{t(lang, 'guardTitle')}</h1>
-          <p className="guard-hint">{t(lang, 'guardSpeaker')}</p>
+          <p className="guard-hint">
+            {g.protectedCall ? '📞 On a protected call. Second Voice is listening from the first second.' : t(lang, 'guardSpeaker')}
+          </p>
           {g.phase === 'listening' && (
             <div className={`guard-status ${status.cls}`}>
               <status.Icon className="icon" />
@@ -79,7 +81,7 @@ export default function CallGuard({ lang, ui, onStop, onHome }) {
           {g.claims && <p className="guard-claims">Caller says: {g.claims}</p>}
           <p className="guard-private">🔒 {t(lang, 'guardPrivate')}</p>
           <button type="button" className="guard-stop" onClick={onStop}>
-            {t(lang, 'guardStop')}
+            {g.protectedCall ? '📵 Hang up' : t(lang, 'guardStop')}
           </button>
         </>
       )}

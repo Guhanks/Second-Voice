@@ -317,6 +317,7 @@ export default function Settings({ state, nav, refresh, onSignOut, onDeleted }) 
           </span>
         </label>
       </div>
+      <ProtectedCall elderName={h.elderName} />
 
       <p className="section-title">Privacy</p>
       <div className="card-f small">
